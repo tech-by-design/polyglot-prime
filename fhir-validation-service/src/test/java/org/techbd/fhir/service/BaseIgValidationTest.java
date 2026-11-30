@@ -77,6 +77,7 @@ public abstract class BaseIgValidationTest {
         shinny.setProfileBaseUrl("http://shinny.org/us/ny/hrsn");
         shinny.setPackagePath("ig-packages/shin-ny-ig/shinny/v1.9.4");
         shinny.setIgVersion("1.9.4");
+        shinny.setProtectedCache(true);
         shinnyPackages.put("shinny", shinny);
         // SHIN-NY version 2.0.0
         ShinnyPackageConfig testshinny = new ShinnyPackageConfig();
