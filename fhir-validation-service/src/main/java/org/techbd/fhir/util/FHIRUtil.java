@@ -146,21 +146,25 @@ public class FHIRUtil {
                 .map(entry -> new Header(entry.getKey(), entry.getValue()))
                 .collect(Collectors.toList());
     }
-        public static String extractBundleId(String json,String interactionId) {
+       public static String extractBundleId(String json,String interactionId) {
         try {
             JsonNode rootNode = Configuration.objectMapper.readTree(json);
-            if (!"Bundle".equals(rootNode.path("resourceType").asText())) {
-                return "Bundle id not provided"; 
-            }
-            return rootNode.path("id").asText("Bundle id not provided");
+            return extractBundleId(rootNode);
         } catch (Exception e) {
             LOG.error("Exception fetching bundle Id for interactionId :  ",interactionId , e.getMessage());
             return StringUtils.EMPTY;
         }
     }
 
-    
-   
+    public static String extractBundleId(JsonNode rootNode) {
+        if (rootNode == null || !"Bundle".equals(rootNode.path("resourceType").asText())) {
+            return "Bundle id not provided";
+        }
+        return rootNode.path("id").asText("Bundle id not provided");
+    }
+
+
+
     public static Map<String, Object> buildHeaderParametersMap(String tenantId, String customDataLakeApi,
           //  String dataLakeApiContentType,
            String requestUriToBeOverridden,
@@ -175,7 +179,7 @@ public class FHIRUtil {
         addIfNotEmpty(headers, Constants.CORRELATION_ID, correlationId);
         addIfNotEmpty(headers, Constants.PROVENANCE, provenance);
         addIfNotEmpty(headers, Constants.SHIN_NY_IG_VERSION, requestedIgVersion );
-        
+
         return headers;
     }
 
@@ -199,7 +203,7 @@ public class FHIRUtil {
         }
     }
 
-    
+
     public static void addCookieAndHeadersToResponse(HttpServletResponse response, Map<String, Object> responseParameters,
             Map<String, Object> requestParameters) {
         if (responseParameters.get(Constants.METRIC_COOKIE) != null) {
@@ -241,7 +245,7 @@ public class FHIRUtil {
         return result;
     }
 
-    
+
     public static boolean ensureEngineVersionMatches(String requestedPath) {
         try {
             ClassLoader classLoader = Thread.currentThread().getContextClassLoader();

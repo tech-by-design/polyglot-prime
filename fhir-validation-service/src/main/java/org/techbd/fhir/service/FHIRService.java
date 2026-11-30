@@ -142,7 +142,13 @@ public class FHIRService {
             if (null == interactionId) {
                 throw new IllegalArgumentException("Interaction ID must be provided in the request parameters.");
             }
-				final String bundleId = FHIRUtil.extractBundleId(payload, tenantId);
+            JsonNode payloadJson = null;
+            try {
+            payloadJson = Configuration.objectMapper.readTree(payload);
+            } catch (JsonProcessingException e) {
+            LOG.error("Invalid JSON format for interactionId: {}", interactionId, e);
+            } 
+				final String bundleId = FHIRUtil.extractBundleId(payloadJson);
 			final boolean isHealthCheck = healthCheck != null && "true".equalsIgnoreCase(healthCheck.trim());
 			if (!isHealthCheck && !SourceType.CSV.name().equalsIgnoreCase(source)
 					&& !SourceType.CCDA.name().equalsIgnoreCase(source)
@@ -165,13 +171,13 @@ public class FHIRService {
             
 			if (!isHealthCheck) {
 				registerOriginalPayload(requestParameters,
-						payload, interactionId, groupInteractionId, masterInteractionId,
+						payloadJson, interactionId, groupInteractionId, masterInteractionId,
 						source, requestUriToBeOverriden, coRrelationId);
 			}
 			Map<String, Object> payloadWithDisposition = null;			
             try {
-                validateJson(payload, interactionId);
-                validateBundleProfileUrl(payload, interactionId);
+                validateJson(payloadJson, interactionId);
+                validateBundleProfileUrl(payloadJson, interactionId);
                 if (null == requestParameters.get(Constants.DATA_LAKE_API_CONTENT_TYPE)) {
                     dataLakeApiContentType = MediaType.APPLICATION_JSON_VALUE;
                 }
@@ -229,26 +235,22 @@ public class FHIRService {
 				.isPresent();
 	}
 
-	public void validateJson(final String jsonString, final String interactionId) {
+	public void validateJson(final JsonNode jsonNode, final String interactionId) {
 		final Span validateJsonSpan = tracer.spanBuilder("FHIRService.validateJson").startSpan();
 		try {
-			try {
-				Configuration.objectMapper.readTree(jsonString);
-			} catch (final Exception e) {
-				throw new JsonValidationException(ErrorCode.INVALID_JSON);
-			}
-		} finally {
-			validateJsonSpan.end();
-		}
+            if (jsonNode == null) {
+            throw new JsonValidationException(ErrorCode.INVALID_JSON);
+            }
+            } finally {
+            validateJsonSpan.end();
+            }
 
 	}
 
-	public void validateBundleProfileUrl(final String jsonString, final String interactionId) {
+	public void validateBundleProfileUrl(final JsonNode rootNode, final String interactionId) {
 		final Span validateJsonSpan = tracer.spanBuilder("FHIRService.validateBundleProfileUrl").startSpan();
-		try {
-			JsonNode rootNode;
+		
 			try {
-				rootNode = Configuration.objectMapper.readTree(jsonString);
 				final JsonNode metaNode = rootNode.path("meta").path("profile");
 
 				final List<String> profileList = Optional.ofNullable(metaNode)
@@ -268,9 +270,6 @@ public class FHIRService {
 					LOG.error("Bundle profile URL provided is not valid for interaction id: {}", interactionId);
 					throw new JsonValidationException(ErrorCode.INVALID_BUNDLE_PROFILE);
 				}
-			} catch (final JsonProcessingException e) {
-				LOG.error("Json Processing exception while extracting profile url for interaction id :{}", e);
-			}
 
 		} finally {
 			validateJsonSpan.end();
@@ -300,7 +299,7 @@ public class FHIRService {
 	@Transactional
 	private void registerOriginalPayload(
 			final Map<String, Object> requestParameters,
-			final String payload,
+			final JsonNode payloadJson,
 			final String interactionId,
 			final String groupInteractionId,
 			final String masterInteractionId,
@@ -315,14 +314,6 @@ public class FHIRService {
 			final var rihr = new RegisterInteractionFhirRequest();
 			final var provenance = "%s.doFilterInternal".formatted(FHIRService.class.getName());
 			final var start = Instant.now();
-			JsonNode payloadJson;
-
-			try {
-				payloadJson = Configuration.objectMapper.readTree(payload);
-			} catch (JsonProcessingException e) {
-				LOG.error("Invalid JSON format. Storing raw payload. Error: {} for interactionID :{}", e.getMessage(), interactionId,e);
-				payloadJson = TextNode.valueOf(payload);
-			}
 			prepareRequestBase(
 					rihr,
 					interactionId != null ? interactionId : UuidUtil.generateUuid(),
