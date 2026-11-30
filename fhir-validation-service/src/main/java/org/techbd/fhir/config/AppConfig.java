@@ -46,8 +46,9 @@ public class AppConfig {
     }
 
     /**
-     * Limits for "dynamic" validators: validators built on demand for an IG version requested
-     * in the request header that is not one of the configured {@code shinny-packages}. Each one
+     * Limits for temporary validators: non-protected configured IGs and validators built on demand
+     * for an IG version requested in the request header that is not one of the configured
+     * {@code shinny-packages}. Each one
      * holds roughly 0.7-0.8 GB of heap, so they are cached in a small pool, expired when idle,
      * and built and used one at a time.
      */
@@ -77,6 +78,7 @@ public class AppConfig {
         private String profileBaseUrl;
         private String packagePath;
         private String igVersion;
+        private boolean protectedCache;
         private Map<String, String> basePackages;
     }
 
