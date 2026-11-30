@@ -32,7 +32,7 @@
           <elementProp name="HTTPsampler.Files" elementType="HTTPFileArgs">
             <collectionProp name="HTTPFileArgs.files">
               <elementProp name="${FilePath}" elementType="HTTPFileArg">
-                <stringProp name="File.mimetype">application/zip</stringProp>
+                <stringProp name="File.mimetype">text/plain</stringProp>
                 <stringProp name="File.path">${FilePath}</stringProp>
                 <stringProp name="File.paramname">file</stringProp>
               </elementProp>
@@ -46,10 +46,6 @@
         <hashTree>
           <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="HL7_Payload_Headers">
             <collectionProp name="HeaderManager.headers">
-              <elementProp name="" elementType="Header">
-                <stringProp name="Header.name">Content-Type</stringProp>
-                <stringProp name="Header.value">multipart/form-data</stringProp>
-              </elementProp>
               <elementProp name="" elementType="Header">
                 <stringProp name="Header.name">X-TechBD-Tenant-ID</stringProp>
                 <stringProp name="Header.value">SmokeTest-hl7-User1 </stringProp>
