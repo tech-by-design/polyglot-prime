@@ -78,7 +78,7 @@ public class AppConfig {
         private String profileBaseUrl;
         private String packagePath;
         private String igVersion;
-        private boolean protectedCache;
+        //private boolean protectedCache;
         private Map<String, String> basePackages;
     }
 
