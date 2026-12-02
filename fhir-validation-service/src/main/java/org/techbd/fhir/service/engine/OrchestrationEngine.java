@@ -309,22 +309,21 @@ public class OrchestrationEngine {
         private final AppLogger appLogger;
         private final TemplateLogger LOG;
         private final String interactionId;
-        private final List<ConfiguredValidator> configuredValidators = new ArrayList<>();
-        /** The explicitly protected configured validator is never subject to temporary eviction. */
-        private final Map<ValidatorCacheKey, CachedFhirBundleValidator> protectedValidators =
+        private final List<ValidatorCacheKey> configuredValidatorKeys = new ArrayList<>();
+        /** Validators for the configured IG packages: built at startup and never evicted. */
+        private final Map<ValidatorCacheKey, CachedFhirBundleValidator> configuredValidators =
                 new ConcurrentHashMap<>();
         /**
-         * Non-production configured validators and validators for other requested IG versions.
-         * Small and idle-expiring; {@code null} when temporary validators are disabled
-         * ({@code max-cached: 0}).
+         * Validators built for a header-requested IG version that is not configured. Small and
+         * idle-expiring; {@code null} when dynamic validators are disabled ({@code max-cached: 0}).
          */
         private final Cache<ValidatorCacheKey, CachedFhirBundleValidator> dynamicValidators;
         private final int maxCachedDynamicValidators;
         private final Duration dynamicValidatorAcquireTimeout;
         /**
-         * Only one request at a time may build or use a temporary validator. Without this, concurrent
+         * Only one request at a time may build or use a dynamic validator. Without this, concurrent
          * requests for different IG versions each build a ~0.8 GB validator at once and exhaust the
-         * heap, whatever the cache size. With it, at most {@code max-cached} temporary validators are
+         * heap, whatever the cache size. With it, at most {@code max-cached} dynamic validators are
          * alive, the one being built included.
          */
         private final Semaphore dynamicValidatorPermit = new Semaphore(1, true);
@@ -336,7 +335,6 @@ public class OrchestrationEngine {
         private final int maxConcurrentValidations;
         private final Duration validationAcquireTimeout;
         private final AtomicLong validatorInitializationCount = new AtomicLong();
-        private final AtomicLong temporaryValidatorEvictionCount = new AtomicLong();
         private final AtomicInteger activeValidations = new AtomicInteger();
 
         private HapiValidationEngine(final Builder builder) {
@@ -366,22 +364,16 @@ public class OrchestrationEngine {
                             // cache access, so an idle service would keep them forever.
                             .scheduler(Scheduler.systemScheduler())
                             .removalListener((ValidatorCacheKey key, CachedFhirBundleValidator value,
-                                    RemovalCause cause) -> {
-                                        if (value != null) {
-                                            temporaryValidatorEvictionCount.incrementAndGet();
-                                        }
-                                        LOG.info(
-                                                "Evicted temporary FHIR validator: package={}, IG version={}, "
-                                                        + "profileBaseUrl={}, cause={}, evictionCount={}",
-                                                key == null ? null : key.packageIdentity(),
-                                                key == null ? null : key.igVersion(),
-                                                key == null ? null : key.profileBaseUrl(),
-                                                cause,
-                                                temporaryValidatorEvictionCount.get());
-                                    })
+                                    RemovalCause cause) -> LOG.info(
+                                            "Evicted dynamic FHIR validator: package={}, IG version={}, "
+                                                    + "profileBaseUrl={}, cause={}",
+                                            key == null ? null : key.packageIdentity(),
+                                            key == null ? null : key.igVersion(),
+                                            key == null ? null : key.profileBaseUrl(),
+                                            cause))
                             .recordStats()
                             .build();
-            LOG.info("Temporary FHIR validators: maxCached={}, idleTtl={}, acquireTimeout={}",
+            LOG.info("Dynamic FHIR validators: maxCached={}, idleTtl={}, acquireTimeout={}",
                     maxCachedDynamicValidators, dynamicConfig.getIdleTtl(), dynamicValidatorAcquireTimeout);
             final ValidationConcurrencyConfig concurrencyConfig = builder.validationConcurrencyConfig != null
                     ? builder.validationConcurrencyConfig
@@ -422,20 +414,19 @@ public class OrchestrationEngine {
                                 Map<String, String> basePackages = igPackage.getBasePackages() != null
                                         ? igPackage.getBasePackages()
                                         : defaultBasePackages;
-                                LOG.info("Registering FHIR validator metadata for package: {} interactionId :{}", packagePath,
+                                LOG.info("Creating FhirBundleValidator for package: {} interactionId :{}", packagePath,
                                         interactionId);
 
                                 final ValidatorCacheKey cacheKey =
                                         ValidatorCacheKey.create(packagePath, igVersion, profileBaseUrl, basePackages);
-                                final ConfiguredValidator configuredValidator =
-                                        new ConfiguredValidator(cacheKey, igPackage.isProtectedCache());
-                                if (!configuredValidators.contains(configuredValidator)) {
-                                    configuredValidators.add(configuredValidator);
+                                if (!configuredValidatorKeys.contains(cacheKey)) {
+                                    configuredValidatorKeys.add(cacheKey);
                                 }
-                                LOG.info("Registered validator: package={}, igVersion={}, protectedCache={}",
+                                configuredValidators.computeIfAbsent(cacheKey, this::buildValidator);
+                                LOG.info("Creating validator: package={}, igVersion={}, basePackages={}",
                                         packagePath,
                                         igVersion,
-                                        igPackage.isProtectedCache());
+                                        basePackages);
                             }
                         }
                     }
@@ -448,7 +439,6 @@ public class OrchestrationEngine {
         }
 
         private CachedFhirBundleValidator buildValidator(ValidatorCacheKey key) {
-            final Instant initializationStartedAt = Instant.now();
             final FhirBundleValidator validator = FhirBundleValidator.builder()
                     .fhirContext(FhirContext.forR4())
                     .fhirValidator(initializeFhirValidator(
@@ -463,21 +453,17 @@ public class OrchestrationEngine {
             final long initializationNumber = validatorInitializationCount.incrementAndGet();
             LOG.info(
                     "Initialized FHIR validator: package={}, IG version={}, profileBaseUrl={}, "
-                            + "initializationCount={}, initializationDurationMs={}, activeValidations={}",
+                            + "initializationCount={}, activeValidations={}",
                     key.packageIdentity(),
                     key.igVersion(),
                     key.profileBaseUrl(),
                     initializationNumber,
-                    Duration.between(initializationStartedAt, Instant.now()).toMillis(),
                     activeValidations.get());
-            return new CachedFhirBundleValidator(key, validator);
+            return new CachedFhirBundleValidator(key, validator, initializationNumber);
         }
 
         /** Caller must hold {@link #dynamicValidatorPermit}. */
-        private FhirBundleValidator getOrCreateTemporaryValidator(ValidatorCacheKey cacheKey) {
-            if (dynamicValidators == null) {
-                return buildValidator(cacheKey).validator();
-            }
+        private FhirBundleValidator getOrCreateDynamicValidator(ValidatorCacheKey cacheKey) {
             CachedFhirBundleValidator cachedValidator = dynamicValidators.getIfPresent(cacheKey);
             if (cachedValidator == null) {
                 // Evict before building, not after: otherwise the old and the new validator are
@@ -492,57 +478,14 @@ public class OrchestrationEngine {
             }
             final var cacheStats = dynamicValidators.stats();
             LOG.debug(
-                    "Temporary FHIR validator cache lookup: hitCount={}, missCount={}, evictionCount={}, "
-                            + "initializationCount={}, cacheSize={}, activeValidations={}",
+                    "Dynamic FHIR validator cache lookup: hitCount={}, missCount={}, initializationCount={}, "
+                            + "cacheSize={}, activeValidations={}",
                     cacheStats.hitCount(),
                     cacheStats.missCount(),
-                    temporaryValidatorEvictionCount.get(),
                     validatorInitializationCount.get(),
                     dynamicValidators.estimatedSize(),
                     activeValidations.get());
             return cachedValidator.validator();
-        }
-
-        private FhirBundleValidator getOrCreateProtectedValidator(ValidatorCacheKey cacheKey) {
-            return protectedValidators.computeIfAbsent(cacheKey, this::buildValidator).validator();
-        }
-
-        private ConfiguredValidator findConfiguredValidator(String profileUrl) {
-            ConfiguredValidator match = null;
-            for (ConfiguredValidator configuredValidator : configuredValidators) {
-                if (Objects.equals(
-                        FHIRUtil.getProfileUrl(configuredValidator.key().profileBaseUrl(), FHIRUtil.BUNDLE),
-                        profileUrl)) {
-                    if (match != null) {
-                        LOG.warn("Ambiguous configured validator profile URL: {} for interactionId :{}",
-                                profileUrl, interactionId);
-                        return null;
-                    }
-                    match = configuredValidator;
-                }
-            }
-            return match;
-        }
-
-        private boolean hasAmbiguousConfiguredProfile(String profileUrl) {
-            int matches = 0;
-            for (ConfiguredValidator configuredValidator : configuredValidators) {
-                if (Objects.equals(
-                        FHIRUtil.getProfileUrl(configuredValidator.key().profileBaseUrl(), FHIRUtil.BUNDLE),
-                        profileUrl)
-                        && ++matches > 1) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        private ConfiguredValidator findConfiguredValidatorByPackage(String packagePath) {
-            return configuredValidators.stream()
-                    .filter(configuredValidator -> Objects.equals(
-                            configuredValidator.key().packageIdentity(), packagePath))
-                    .findFirst()
-                    .orElse(null);
         }
 
         private void acquireValidationPermit(String interactionId) {
@@ -566,7 +509,7 @@ public class OrchestrationEngine {
         }
 
         private void acquireDynamicValidatorPermit(String requestedIgVersion, String interactionId) {
-            LOG.info("Waiting for temporary FHIR validator (IG version {}): queuedRequests={} for interactionId :{}",
+            LOG.info("Waiting for dynamic FHIR validator (IG version {}): queuedRequests={} for interactionId :{}",
                     requestedIgVersion, dynamicValidatorPermit.getQueueLength(), interactionId);
             final boolean acquired;
             try {
@@ -574,12 +517,12 @@ public class OrchestrationEngine {
                         dynamicValidatorAcquireTimeout.toMillis(), TimeUnit.MILLISECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new IllegalStateException("Interrupted while waiting for a temporary FHIR validator", e);
+                throw new IllegalStateException("Interrupted while waiting for a dynamic FHIR validator", e);
             }
             if (!acquired) {
-                throw new IllegalStateException(("Timed out after %s waiting for a temporary validator for IG version %s. "
-                        + "Temporary validators are initialized and used one request at a time. Retry later.")
-                                .formatted(dynamicValidatorAcquireTimeout, requestedIgVersion));
+                throw new IllegalStateException(("Timed out after %s waiting to validate against IG version %s, "
+                        + "which is not one of the configured IG versions and is validated one request at a time. "
+                        + "Retry later.").formatted(dynamicValidatorAcquireTimeout, requestedIgVersion));
             }
         }
 
@@ -607,32 +550,8 @@ public class OrchestrationEngine {
 
         private record CachedFhirBundleValidator(
                 ValidatorCacheKey key,
-                FhirBundleValidator validator) {
-        }
-
-        private record ConfiguredValidator(ValidatorCacheKey key, boolean protectedCache) {
-        }
-
-        int validatorInitializationCount() {
-            return Math.toIntExact(validatorInitializationCount.get());
-        }
-
-        int configuredValidatorCount() {
-            return configuredValidators.size();
-        }
-
-        int protectedValidatorCount() {
-            return (int) configuredValidators.stream()
-                    .filter(ConfiguredValidator::protectedCache)
-                    .count();
-        }
-
-        int temporaryValidatorCacheSize() {
-            return dynamicValidators == null ? 0 : Math.toIntExact(dynamicValidators.estimatedSize());
-        }
-
-        boolean protectedValidatorInitialized() {
-            return !protectedValidators.isEmpty();
+                FhirBundleValidator validator,
+                long initializationOrder) {
         }
 
         public FhirValidator initializeFhirValidator(String shinNyPackagePath, Map<String, String> basePackages, String profileBaseUrl , String igVersion) {
@@ -754,35 +673,27 @@ public class OrchestrationEngine {
         }
 
         public FhirBundleValidator findFhirBundleValidator(String profileUrl) {
-            final ConfiguredValidator configuredValidator = findConfiguredValidator(profileUrl);
-            if (configuredValidator == null) {
-                return null;
+            for (final ValidatorCacheKey cacheKey : configuredValidatorKeys) {
+                LOG.info("Checking configured validator: package={}, IG version={}, profileBaseUrl={} for interactionId :{}",
+                        cacheKey.packageIdentity(), cacheKey.igVersion(), cacheKey.profileBaseUrl(), interactionId);
+                if (Objects.equals(FHIRUtil.getProfileUrl(cacheKey.profileBaseUrl(), FHIRUtil.BUNDLE), profileUrl)) {
+                    return configuredValidators.computeIfAbsent(cacheKey, this::buildValidator).validator();
+                }
             }
-            if (configuredValidator.protectedCache()) {
-                return getOrCreateProtectedValidator(configuredValidator.key());
-            }
-            acquireDynamicValidatorPermit(null, interactionId);
-            try {
-                return getOrCreateTemporaryValidator(configuredValidator.key());
-            } finally {
-                dynamicValidatorPermit.release();
-            }
+            return null;
         }
 
         /** Caller must hold {@link #dynamicValidatorPermit}. */
         private FhirBundleValidator findDynamicFhirBundleValidator(String profileUrl) {
-            CachedFhirBundleValidator match = null;
+            CachedFhirBundleValidator firstMatchingValidator = null;
             for (final CachedFhirBundleValidator cachedValidator : dynamicValidators.asMap().values()) {
-                if (Objects.equals(cachedValidator.validator().getFhirProfileUrl(), profileUrl)) {
-                    if (match != null) {
-                        LOG.warn("Ambiguous temporary validator profile URL: {} for interactionId :{}",
-                                profileUrl, interactionId);
-                        return null;
-                    }
-                    match = cachedValidator;
+                if (Objects.equals(cachedValidator.validator().getFhirProfileUrl(), profileUrl)
+                        && (firstMatchingValidator == null
+                                || cachedValidator.initializationOrder() < firstMatchingValidator.initializationOrder())) {
+                    firstMatchingValidator = cachedValidator;
                 }
             }
-            return match == null ? null : match.validator();
+            return firstMatchingValidator == null ? null : firstMatchingValidator.validator();
         }
 
         // 1. Validate after parsing into Bundle
@@ -885,49 +796,26 @@ public class OrchestrationEngine {
                         }
                         final ValidatorCacheKey cacheKey = ValidatorCacheKey.create(
                                 shinNyPackagePath, headerIgVersion, profileBaseUrl, basePackages);
-                        final ConfiguredValidator configuredValidator =
-                                findConfiguredValidatorByPackage(shinNyPackagePath);
-                        if (configuredValidator != null
-                                && configuredValidator.key().equals(cacheKey)
-                                && configuredValidator.protectedCache()) {
-                            bundleValidator = getOrCreateProtectedValidator(cacheKey);
+                        final CachedFhirBundleValidator configuredValidator = configuredValidators.get(cacheKey);
+                        if (configuredValidator != null) {
+                            bundleValidator = configuredValidator.validator();
                         } else if (dynamicValidators == null) {
-                            LOG.warn("Temporary validators are disabled (dynamic-validators.max-cached=0); ignoring "
+                            LOG.warn("Dynamic validators are disabled (dynamic-validators.max-cached=0); ignoring "
                                     + "requested IG version {} and validating by profile URL for interactionId :{}",
                                     headerIgVersion, interactionId);
-                            final ConfiguredValidator profileValidator = findConfiguredValidator(profileUrl);
-                            if (profileValidator != null && profileValidator.protectedCache()) {
-                                bundleValidator = getOrCreateProtectedValidator(profileValidator.key());
-                            } else if (profileValidator != null) {
-                                acquireDynamicValidatorPermit(headerIgVersion, interactionId);
-                                dynamicPermitHeld = true;
-                                bundleValidator = getOrCreateTemporaryValidator(profileValidator.key());
-                            } else {
-                                bundleValidator = null;
-                            }
+                            bundleValidator = findFhirBundleValidator(profileUrl);
                         } else {
                             acquireDynamicValidatorPermit(headerIgVersion, interactionId);
                             dynamicPermitHeld = true;
-                            bundleValidator = getOrCreateTemporaryValidator(
-                                    configuredValidator != null && configuredValidator.key().equals(cacheKey)
-                                            ? configuredValidator.key()
-                                            : cacheKey);
+                            bundleValidator = getOrCreateDynamicValidator(cacheKey);
                         }
                     } else {
-                        final ConfiguredValidator configuredValidator = findConfiguredValidator(profileUrl);
-                        if (configuredValidator != null && configuredValidator.protectedCache()) {
-                            bundleValidator = getOrCreateProtectedValidator(configuredValidator.key());
-                        } else if (configuredValidator != null) {
-                            acquireDynamicValidatorPermit(null, interactionId);
-                            dynamicPermitHeld = true;
-                            bundleValidator = getOrCreateTemporaryValidator(configuredValidator.key());
-                        } else if (!hasAmbiguousConfiguredProfile(profileUrl)
-                                && dynamicValidators != null && dynamicValidators.estimatedSize() > 0) {
+                        bundleValidator = findFhirBundleValidator(profileUrl);
+                        if (bundleValidator == null && dynamicValidators != null
+                                && dynamicValidators.estimatedSize() > 0) {
                             acquireDynamicValidatorPermit(null, interactionId);
                             dynamicPermitHeld = true;
                             bundleValidator = findDynamicFhirBundleValidator(profileUrl);
-                        } else {
-                            bundleValidator = null;
                         }
                     }
                     if (bundleValidator == null) {
