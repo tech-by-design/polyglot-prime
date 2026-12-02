@@ -5,11 +5,13 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.techbd.config.CoreAppConfig;
+import org.techbd.config.CoreAppConfig.FhirValidatorCache;
 import org.techbd.config.CoreAppConfig.FhirV4Config;
 import org.techbd.service.fhir.engine.OrchestrationEngine;
 import org.techbd.service.fhir.validation.PostPopulateSupport;
@@ -53,6 +55,10 @@ public abstract class BaseIgValidationTest {
         when(tracer.spanBuilder(anyString())).thenReturn(spanBuilder);
         when(spanBuilder.startSpan()).thenReturn(span);
         when(appConfig.getIgPackages()).thenReturn(getIgPackages());
+        FhirValidatorCache validatorCache = new FhirValidatorCache();
+        validatorCache.setMaximumSize(3);
+        validatorCache.setIdleExpiry(Duration.ofMinutes(30));
+        when(appConfig.getFhirValidatorCache()).thenReturn(validatorCache);
        // when(appConfig.getIgVersion()).thenReturn("1.3.0");
 
         engine = new OrchestrationEngine(appConfig,appLogger);

@@ -1,5 +1,6 @@
 package org.techbd.config;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -29,8 +30,16 @@ public class CoreAppConfig {
     private boolean dataLedgerDiagnostics;    
     private String validationSeverityLevel;
     private String dataLedgerApiKeySecretName;
+    private FhirValidatorCache fhirValidatorCache;
 
     private ProcessingAgentConfig processingAgent;
+
+    @Getter
+    @Setter
+    public static class FhirValidatorCache {
+        private int maximumSize;
+        private Duration idleExpiry;
+    }
 
     @Getter
     @Setter

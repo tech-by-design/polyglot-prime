@@ -53,6 +53,7 @@ class OrchestrationEngineTest extends BaseIgValidationTest {
                         engine.clear(realSession);
 
                 }
+                assertThat(engine.getSessions()).doesNotContainKey(realSession.getSessionId());
         }
 
         @Test
