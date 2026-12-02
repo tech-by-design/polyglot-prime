@@ -1,6 +1,9 @@
 org:
   techbd:
     version: ${project.version}
+    fhir-validator-cache:
+      maximum-size: 3 # Maximum number of on-demand validators kept in the cache.
+      idle-expiry: 30m
     csv:
       validation:
         pythonScriptPath: ${PYTHON_SCRIPT_PATH}support/specifications/flat-file/validate-nyher-fhir-ig-equivalent.py
