@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -54,6 +55,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.Scheduler;
+import com.github.benmanes.caffeine.cache.Ticker;
+import com.github.benmanes.caffeine.cache.stats.CacheStats;
+
 import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.context.support.DefaultProfileValidationSupport;
 import ca.uhn.fhir.parser.LenientErrorHandler;
@@ -72,9 +79,11 @@ import lombok.Setter;
  * behavior of the validation engines
  * and the orchestration sessions.
  * <p>
- * This class also includes a cache for {@link ValidationEngine} instances to
- * ensure that only one instance of
- * each type is used for a given FHIR profile URL.
+ * This class caches validation engines by type. The HAPI engine separately
+ * keeps the validators built from application.yml for the whole life of the
+ * application, and caches validators built on demand (IG version header) by
+ * package, version, profile base URL, and base-package configuration, with
+ * bounded size and idle expiry.
  * <p>
  * Usage example:
  * 
@@ -125,8 +134,8 @@ import lombok.Setter;
  * which each validation engine must implement.</li>
  * <li>{@code HapiValidationEngine}, {@code Hl7ValidationEngine},
  * {@code InfernoValidationEngine}: Implement the {@code ValidationEngine}
- * interface, each providing its own validation logic and holding the
- * {@code fhirProfileUrl} as a member field. These classes return
+ * interface, each providing its own validation logic. Request-specific
+ * validation results retain their own profile and IG version. These classes return
  * anonymous classes for {@code ValidationResult} and
  * {@code ValidationIssue}.</li>
  * <li>{@code OrchestrationSession}: Holds a list of {@link ValidationEngine}
@@ -200,6 +209,8 @@ public class OrchestrationEngine {
                 case HAPI:
                     return new HapiValidationEngine.Builder()
                             .withIgPackages(igPackages)
+                            .withFhirValidatorCache(coreAppConfig.getFhirValidatorCache().getMaximumSize(),
+                                    coreAppConfig.getFhirValidatorCache().getIdleExpiry())
                             .withTracer(tracer)
                             .withAppLogger(appLogger)
                             .withTemplateLogger(LOG)
@@ -285,18 +296,26 @@ public class OrchestrationEngine {
         private final Observability observability;
         private final Instant engineInitAt = Instant.now();
         private final Instant engineConstructedAt;
-        private String fhirProfileUrl;
         private final FhirContext fhirContext;
         private final Map<String, FhirV4Config> igPackages;
-        private String igVersion;
         private final Tracer tracer;
         private final AppLogger appLogger;
         private final TemplateLogger LOG;
         private final String interactionId;
-        private final List<FhirBundleValidator> fhirBundleValidators;
+        private final Cache<ValidatorKey, FhirBundleValidator> fhirValidatorCache;
+        // Startup validators remain available; only on-demand validators are evicted.
+        private final Map<ValidatorKey, FhirBundleValidator> startupValidators = new ConcurrentHashMap<>();
+
+        // Preserve configured package order when building a validator.
+        private record ValidatorKey(String packagePath, String igVersion, String profileBaseUrl,
+                Map<String, String> basePackages) {
+            private ValidatorKey {
+                basePackages = basePackages == null ? Map.of()
+                        : Collections.unmodifiableMap(new LinkedHashMap<>(basePackages));
+            }
+        }
         
         private HapiValidationEngine(final Builder builder) {
-            this.fhirProfileUrl = builder.fhirProfileUrl;
             this.fhirContext = FhirContext.forR4();
             this.engineConstructedAt = Instant.now();
             this.observability = new Observability(HapiValidationEngine.class.getName(),
@@ -304,12 +323,24 @@ public class OrchestrationEngine {
                             .formatted("8.2.2", fhirContext.getVersion().getVersion().getFhirVersionString()),
                     engineInitAt, engineConstructedAt);
             this.igPackages = builder.igPackages;
-            this.igVersion = builder.igVersion;
             this.tracer = builder.tracer;
             this.appLogger = builder.appLogger;
             this.LOG = builder.LOG;
             this.interactionId = builder.interactionId;
-            this.fhirBundleValidators = new ArrayList<>();
+            this.fhirValidatorCache = Caffeine.newBuilder()
+                    .maximumSize(builder.validatorCacheMaximumSize)
+                    .expireAfterAccess(builder.validatorCacheIdleExpiry)
+                    .scheduler(Scheduler.systemScheduler())
+                    .ticker(builder.ticker)
+                    .recordStats()
+                    .removalListener((ValidatorKey key, FhirBundleValidator validator,
+                            com.github.benmanes.caffeine.cache.RemovalCause cause) -> {
+                        if (cause.wasEvicted()) {
+                            LOG.info("Evicted FHIR validator for package {} (IG {}) due to {}",
+                                    key.packagePath(), key.igVersion(), cause);
+                        }
+                    })
+                    .build();
             initializeFhirBundleValidators();
         }
 
@@ -330,19 +361,12 @@ public class OrchestrationEngine {
                         String packagePath = igPackageMap.get("package-path");
                         String profileBaseUrl = igPackageMap.get("profile-base-url");
                         String igVersion = igPackageMap.get("ig-version");
-
+                        // Keep configured validators out of the evicting cache.
                         LOG.info("Creating FhirBundleValidator for package: {} interactionId :{}", packagePath,
                                 interactionId);
-
-                        FhirBundleValidator bundleValidator = FhirBundleValidator.builder()
-                                .fhirContext(FhirContext.forR4())
-                                .fhirValidator(initializeFhirValidator(packagePath, basePackages,profileBaseUrl)) // Pass igPackageMap
-                                                                                                   // directly
-                                .baseFHIRUrl(profileBaseUrl)
-                                .packagePath(packagePath)
-                                .igVersion(igVersion)
-                                .build();
-                        fhirBundleValidators.add(bundleValidator);
+                        ValidatorKey startupKey = new ValidatorKey(packagePath, igVersion, profileBaseUrl,
+                                basePackages);
+                        startupValidators.put(startupKey, buildFhirBundleValidator(startupKey));
                     }
                 } else {
                     LOG.warn("No SHIN-NY IG Packages found in igPackages for interaction id :{}", interactionId);
@@ -350,6 +374,46 @@ public class OrchestrationEngine {
             } finally {
                 span.end();
             }
+        }
+
+        private FhirBundleValidator buildFhirBundleValidator(ValidatorKey key) {
+            return FhirBundleValidator.builder()
+                    .fhirContext(FhirContext.forR4())
+                    .fhirValidator(initializeFhirValidator(key.packagePath(), key.basePackages(),
+                            key.profileBaseUrl()))
+                    .baseFHIRUrl(key.profileBaseUrl())
+                    .packagePath(key.packagePath())
+                    .igVersion(key.igVersion())
+                    .build();
+        }
+
+        FhirBundleValidator getOrCreateFhirBundleValidator(String packagePath, String igVersion,
+                Map<String, String> basePackages, String profileBaseUrl) {
+            ValidatorKey key = new ValidatorKey(packagePath, igVersion, profileBaseUrl, basePackages);
+            // Reuse a configured validator when the requested key matches.
+            final FhirBundleValidator startupValidator = startupValidators.get(key);
+            if (startupValidator != null) {
+                return startupValidator;
+            }
+            return fhirValidatorCache.get(key, ignored -> {
+                LOG.info("Creating FhirBundleValidator for package: {} interactionId :{}", packagePath,
+                        interactionId);
+                return buildFhirBundleValidator(key);
+            });
+        }
+
+        public CacheStats getFhirValidatorCacheStats() {
+            return fhirValidatorCache.stats();
+        }
+
+        public long getCachedFhirValidatorCount() {
+            return fhirValidatorCache.estimatedSize();
+        }
+
+        public List<FhirBundleValidator> getFhirBundleValidators() {
+            final List<FhirBundleValidator> all = new ArrayList<>(startupValidators.values());
+            all.addAll(fhirValidatorCache.asMap().values());
+            return all;
         }
 
         public FhirValidator initializeFhirValidator(String shinNyPackagePath, Map<String, String> basePackages, String profileBaseUrl) {
@@ -440,9 +504,27 @@ public class OrchestrationEngine {
         }
 
         public FhirBundleValidator findFhirBundleValidator(String profileUrl) {
-            return fhirBundleValidators.stream()
-                    .peek(validator -> System.out.println("Checking Profile URL: " + validator.getFhirProfileUrl()))
-                    .filter(validator -> validator.getFhirProfileUrl().equals(profileUrl))
+            if (igPackages != null && igPackages.containsKey("fhir-v4")) {
+                FhirV4Config fhirV4Config = igPackages.get("fhir-v4");
+                Map<String, Map<String, String>> shinNyPackages = fhirV4Config.getShinnyPackages();
+                if (shinNyPackages != null) {
+                    for (Map<String, String> igPackage : shinNyPackages.values()) {
+                        String packagePath = igPackage.get("package-path");
+                        String igVersion = igPackage.get("ig-version");
+                        String profileBaseUrl = igPackage.get("profile-base-url");
+                        if (Objects.equals(CoreFHIRUtil.getProfileUrl(profileBaseUrl, CoreFHIRUtil.BUNDLE),
+                                profileUrl)) {
+                            return getOrCreateFhirBundleValidator(packagePath, igVersion,
+                                    fhirV4Config.getBasePackages(), profileBaseUrl);
+                        }
+                    }
+                }
+            }
+           // Search startup validators first, followed by cached validators, using the profile URL.
+            return java.util.stream.Stream.concat(
+                    startupValidators.values().stream(),
+                    fhirValidatorCache.asMap().values().stream())
+                    .filter(validator -> Objects.equals(validator.getFhirProfileUrl(), profileUrl))
                     .findFirst()
                     .orElse(null);
         }
@@ -454,6 +536,7 @@ public class OrchestrationEngine {
                 FhirBundleValidator bundleValidator,
                 String interactionId) {
 
+            //restored to the original body 
             LOG.debug("BUNDLE PAYLOAD parse -BEGIN for interactionId:{}", interactionId);
             final var bundle = fhirContext.newJsonParser().parseResource(Bundle.class, payload);
             LOG.debug("BUNDLE PAYLOAD parse -END for interactionId:{}", interactionId);
@@ -472,7 +555,6 @@ public class OrchestrationEngine {
             LOG.debug("RAW PAYLOAD validation -BEGIN for interactionId:{}", interactionId);
             fhirContext.newJsonParser().parseResource(Bundle.class, payload);
             final var hapiVR = bundleValidator.getFhirValidator().validateWithResult(payload);
-            ;
             LOG.debug("RAW PAYLOAD validation -END for interactionId:{}", interactionId);
 
             return hapiVR;
@@ -483,10 +565,13 @@ public class OrchestrationEngine {
                 final String interactionId, final String requestedIgVersion) {
             final var initiatedAt = Instant.now();
             Span span = tracer.spanBuilder("OrchestrationEngine.validate").startSpan();
+            String validationProfileUrl = null;
+            String validationIgVersion = null;
             try {
                 try {
                     LOG.info("VALIDATOR -BEGIN initiated At : {} for interactionid:{}", initiatedAt, interactionId);
                     String profileUrl = extractProfileUrl(payload);
+                    validationProfileUrl = profileUrl;
                     LOG.info("Extracted Profile URL: {} for interactionId :{} ", profileUrl, interactionId);
                     FhirBundleValidator bundleValidator;
                     String shinNyPackagePath = null;
@@ -518,14 +603,8 @@ public class OrchestrationEngine {
                                 profileBaseUrl = profileUrl.substring(0, idx);
                             }
                         }                                
-                        bundleValidator = FhirBundleValidator.builder()
-                                .fhirContext(FhirContext.forR4())
-                                .fhirValidator(initializeFhirValidator(shinNyPackagePath, basePackages, profileBaseUrl))
-                                .baseFHIRUrl(profileBaseUrl)
-                                .packagePath(shinNyPackagePath)
-                                .igVersion(headerIgVersion)
-                                .build();
-                        fhirBundleValidators.add(bundleValidator);
+                        bundleValidator = getOrCreateFhirBundleValidator(shinNyPackagePath, headerIgVersion,
+                                basePackages, profileBaseUrl);
                     } else {
                         bundleValidator = findFhirBundleValidator(profileUrl);
                     }
@@ -538,15 +617,20 @@ public class OrchestrationEngine {
                                 "Bundle validated against version :{} using package at path: {} for interactionId :{} ",
                                 bundleValidator.getIgVersion(), bundleValidator.getPackagePath(), interactionId);
                     }
-                    this.igVersion = bundleValidator.getIgVersion();
-                                        this.fhirProfileUrl = bundleValidator.getFhirProfileUrl();
+                    validationIgVersion = bundleValidator.getIgVersion();
+                    validationProfileUrl = bundleValidator.getFhirProfileUrl();
+                    // Restored the original per-request parser configuration.
                     fhirContext.setParserErrorHandler(new LenientErrorHandler());
 
-                    final var hapiVR = validateAsRawPayload(payload, fhirContext, bundleValidator, interactionId);
+                    // Removed synchronization to allow concurrent validation requests and avoid unnecessary request blocking.
+                    final ca.uhn.fhir.validation.ValidationResult hapiVR =
+                            validateAsRawPayload(payload, fhirContext, bundleValidator, interactionId);
                     final var completedAt = Instant.now();
                     LOG.info("VALIDATOR -END completed at :{} ms for interactionId:{} with ig version :{}",
-                            Duration.between(initiatedAt, completedAt).toMillis(), interactionId, igVersion);
-                    this.igVersion = bundleValidator.getIgVersion();  
+                            Duration.between(initiatedAt, completedAt).toMillis(), interactionId,
+                            validationIgVersion);
+                    final String resultProfileUrl = validationProfileUrl;
+                    final String resultIgVersion = validationIgVersion;
                     return new OrchestrationEngine.ValidationResult() {
                         @Override
                         @JsonSerialize(using = JsonTextSerializer.class)
@@ -564,15 +648,15 @@ public class OrchestrationEngine {
                         @Override
                         public String getProfileUrl() {
                             LOG.info("Profile url in final outcome :{}  for interactionId :{} ",
-                                    HapiValidationEngine.this.fhirProfileUrl, interactionId);
-                            return HapiValidationEngine.this.fhirProfileUrl;
+                                    resultProfileUrl, interactionId);
+                            return resultProfileUrl;
                         }
 
                         @Override
                         public String getIgVersion() {
-                            LOG.info("IG version in final outcome :{}    for interactionId :{} ", igVersion,
+                            LOG.info("IG version in final outcome :{}    for interactionId :{} ", resultIgVersion,
                                     interactionId);
-                            return igVersion;
+                            return resultIgVersion;
                         }
 
                         @Override
@@ -593,6 +677,8 @@ public class OrchestrationEngine {
 
                 } catch (final Exception e) {
                     final var completedAt = Instant.now();
+                    final String failedProfileUrl = validationProfileUrl;
+                    final String failedIgVersion = validationIgVersion;
                     return new OrchestrationEngine.ValidationResult() {
                         @Override
                         @JsonSerialize(using = JsonTextSerializer.class)
@@ -603,7 +689,7 @@ public class OrchestrationEngine {
                             issue.setDiagnostics(e.getMessage());
                             issue.setCode(OperationOutcome.IssueType.EXCEPTION);
                             operationOutcome.addIssue(issue);
-                            return FhirContext.forR4().newJsonParser().encodeResourceToString(operationOutcome);
+                            return fhirContext.newJsonParser().encodeResourceToString(operationOutcome);
                         }
 
                         @Override
@@ -613,12 +699,12 @@ public class OrchestrationEngine {
 
                         @Override
                         public String getProfileUrl() {
-                            return HapiValidationEngine.this.fhirProfileUrl;
+                            return failedProfileUrl;
                         }
 
                         @Override
                         public String getIgVersion() {
-                            return igVersion;
+                            return failedIgVersion;
                         }
 
                         @Override
@@ -651,6 +737,20 @@ public class OrchestrationEngine {
             private Tracer tracer;
             private AppLogger appLogger;
             private TemplateLogger LOG;
+            private Ticker ticker = Ticker.systemTicker();
+            private int validatorCacheMaximumSize;
+            private Duration validatorCacheIdleExpiry;
+
+            Builder withFhirValidatorCache(int maximumSize, Duration idleExpiry) {
+                this.validatorCacheMaximumSize = maximumSize;
+                this.validatorCacheIdleExpiry = idleExpiry;
+                return this;
+            }
+
+            Builder withTicker(Ticker ticker) {
+                this.ticker = ticker;
+                return this;
+            }
 
             public Builder withInteractionId(@NotNull final String interactionId) {
                 this.interactionId = interactionId;
