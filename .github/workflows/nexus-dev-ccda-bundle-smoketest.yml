@@ -64,8 +64,11 @@ jobs:
           )
 
           counter=1
+          success_counter=1
           failure_report=""
-          attachments=()
+          success_report=""
+          failure_attachments_list=()
+          success_attachments_list=()
 
           for i in "${!environments[@]}"; do
             env="${environments[$i]}"
@@ -99,9 +102,7 @@ jobs:
               -t "$path" \
               -l "$jtl_file" \
               -j "$jmeter_log" \
-              > "$execution_log" 2>&1
-
-            jmeter_exit_code=$?
+              > "$execution_log" 2>&1 && jmeter_exit_code=0 || jmeter_exit_code=$?
             echo "JMeter exit code: $jmeter_exit_code"
 
             errors=0
@@ -115,9 +116,7 @@ jobs:
               ./test-automation/apache-jmeter-5.6.3/bin/jmeter \
                 -g "$jtl_file" \
                 -o "$report_dir/" \
-                -j "$report_log"
-
-              report_exit_code=$?
+                -j "$report_log" && report_exit_code=0 || report_exit_code=$?
               echo "Report generation exit code: $report_exit_code"
 
               # Extract the final JMeter error count
@@ -145,10 +144,15 @@ jobs:
               failure_report="${failure_report}${counter}. ${env}, "
               counter=$((counter + 1))
 
-              attachments+=("$zip_file" "$logs_zip_file")
+              failure_attachments_list+=("$zip_file" "$logs_zip_file")
 
               echo "Nexus Dev CCDA SmokeTest FAILED"
             else
+              success_report="${success_report}${success_counter}. ${env}, "
+              success_counter=$((success_counter + 1))
+
+              success_attachments_list+=("$zip_file" "$logs_zip_file")
+
               echo "Nexus Dev CCDA SmokeTest PASSED"
             fi
           done
@@ -159,13 +163,24 @@ jobs:
             failure_report=$(echo "$failure_report" | sed 's/, $//')
           fi
 
-          # Export step outputs for the email notification
-          failure_attachments=$(IFS=,; echo "${attachments[*]}")
+          if [[ -z "$success_report" ]]; then
+            success_report="No successful runs."
+          else
+            success_report=$(echo "$success_report" | sed 's/, $//')
+          fi
+
+          # Export step outputs for the email notifications
+          failure_attachments=$(IFS=,; echo "${failure_attachments_list[*]}")
+          success_attachments=$(IFS=,; echo "${success_attachments_list[*]}")
 
           echo "failure_attachments=$failure_attachments" >> "$GITHUB_OUTPUT"
           echo "failure_report=$failure_report" >> "$GITHUB_OUTPUT"
+          echo "success_attachments=$success_attachments" >> "$GITHUB_OUTPUT"
+          echo "success_report=$success_report" >> "$GITHUB_OUTPUT"
 
           echo "========================================="
+          echo "Success Report:"
+          echo "$success_report"
           echo "Failure Report:"
           echo "$failure_report"
           echo "========================================="
@@ -186,8 +201,10 @@ jobs:
             zip -r "./Jmeter${env}Report.zip" \
               "./Jmeter${env}Report/" || true
 
-            # Archive JMeter execution and report-generation logs
+            # Archive JMeter execution output (pass or fail) plus the
+            # JMeter internal and report-generation logs
             zip -j "./Jmeter${env}Logs.zip" \
+              "./Jmeter${env}Result/${env}.log" \
               ./Jmeter${env}Result/jmeter-*.log || true
           done
 
@@ -212,7 +229,42 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Send Email Notification (Conditional)
+      - name: Send Success Email Notification
+        if: steps.run-tests.outputs.failure_report == 'No failures detected.' && steps.run-tests.outputs.success_report != ''
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: email-smtp.us-east-1.amazonaws.com
+          server_port: 587
+          username: ${{ secrets.SES_SMTP_USERNAME }}
+          password: ${{ secrets.SES_SMTP_PASSWORD }}
+
+          subject: "Nexus Dev CCDA Bundle SmokeTest Passed"
+
+          body: |
+            Hello Team,
+
+            The Nexus Dev CCDA Bundle SmokeTest completed successfully in the following environment:
+
+            ${{ steps.run-tests.outputs.success_report }}
+
+            Please find the attached report and JMeter log files.
+
+            The detailed JMeter results, including the .jtl file,
+            HTML report, and JMeter log ZIP, are also available
+            as artifacts in the GitHub Actions workflow run.
+
+            Regards,
+            Tech by Design Automation Team
+
+          content_type: "text/plain"
+
+          from: "Tech by Design CCDA SmokeTest Result <no-reply@tx.techbd.org>"
+
+          to: ratheeshkumar-kr@netspective.in, raphael-paily@netspective.in, roshni-kesavan@netspective.in
+
+          attachments: ${{ steps.run-tests.outputs.success_attachments }}
+
+      - name: Send Failure Email Notification
         if: steps.run-tests.outputs.failure_report != 'No failures detected.'
         uses: dawidd6/action-send-mail@v3
         with:
@@ -243,6 +295,6 @@ jobs:
 
           from: "Tech by Design CCDA SmokeTest Result <no-reply@tx.techbd.org>"
 
-          to: ratheeshkumar-kr@netspective.in, raphael-paily@netspective.in, roshni-kesavan@netspective.in
+          to: roshni-kesavan@netspective.in
 
           attachments: ${{ steps.run-tests.outputs.failure_attachments }}
