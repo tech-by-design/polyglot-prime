@@ -72,9 +72,6 @@ import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.context.support.DefaultProfileValidationSupport;
 import ca.uhn.fhir.parser.LenientErrorHandler;
 import ca.uhn.fhir.validation.FhirValidator;
-import io.opentelemetry.api.GlobalOpenTelemetry;
-import io.opentelemetry.api.trace.Span;
-import io.opentelemetry.api.trace.Tracer;
 import jakarta.validation.constraints.NotNull;
 import lombok.Getter;
 import lombok.Setter;
@@ -160,13 +157,11 @@ public class OrchestrationEngine {
     private final AppConfig appConfig;
     private final TemplateLogger LOG;
     private final AppLogger appLogger;
-    private Tracer tracer;
 
     public OrchestrationEngine(final AppConfig appConfig, AppLogger appLogger) {
         this.sessions = new ConcurrentHashMap<>();
         this.appConfig = appConfig;
         this.validationEngineCache = new HashMap<>();
-        this.tracer = GlobalOpenTelemetry.get().getTracer("OrchestrationEngine");
         LOG = appLogger.getLogger(OrchestrationEngine.class);
         this.appLogger = appLogger;
         initializeEngines();
@@ -175,46 +170,39 @@ public class OrchestrationEngine {
     private void initializeEngines() {
         LOG.info("OrchestrationEngine:: initializeEngines -BEGIN");
         getOrCreateValidationEngine(ValidationEngineIdentifier.HAPI, appConfig.getIgPackages(),
-                tracer,appLogger,LOG);
-        getOrCreateValidationEngine(ValidationEngineIdentifier.HL7_EMBEDDED, null, null,appLogger,LOG);
-        getOrCreateValidationEngine(ValidationEngineIdentifier.HL7_API, null, null,appLogger,LOG);
+              appLogger,LOG);
+        getOrCreateValidationEngine(ValidationEngineIdentifier.HL7_EMBEDDED, null, appLogger,LOG);
+        getOrCreateValidationEngine(ValidationEngineIdentifier.HL7_API, null, appLogger,LOG);
         LOG.info("OrchestrationEngine:: initializeEngines -END");
     }
 
     public void orchestrate(@NotNull final OrchestrationSession... newSessions) {
-        Span span = tracer.spanBuilder("OrchestrationEngine.orchestrate").startSpan();
-        try {
+       
             for (final OrchestrationSession session : newSessions) {
                 sessions.put(session.getSessionId(), session);
                 session.validate();
             }
-        } finally {
-            span.end();
-        }
+        
     }
 
     public void clear(@NotNull final OrchestrationSession... sessionsToRemove) {
-        Span span = tracer.spanBuilder("OrchestrationEngine.clear").startSpan();
-        try {
+        
             if (sessionsToRemove != null && sessionsToRemove.length > 0) {
                 for (OrchestrationSession session : sessionsToRemove) {
                     sessions.remove(session.getSessionId());
                 }
             }
-        } finally {
-            span.end();
-        }
+        
     }
 
     private ValidationEngine getOrCreateValidationEngine(@NotNull final ValidationEngineIdentifier type,
             final Map<String, FhirV4Config> igPackages,
-            final Tracer tracer, AppLogger appLogger,TemplateLogger LOG) {
+           AppLogger appLogger,TemplateLogger LOG) {
         return validationEngineCache.computeIfAbsent(type, k -> {
             switch (type) {
                 case HAPI:
                     return new HapiValidationEngine.Builder()
                             .withIgPackages(igPackages)
-                            .withTracer(tracer)
                             .withAppLogger(appLogger)
                             .withTemplateLogger(LOG)
                             .withDynamicValidatorConfig(appConfig.getDynamicValidators())
@@ -305,7 +293,6 @@ public class OrchestrationEngine {
         private final FhirContext fhirContext;
         private final Map<String, FhirV4Config> igPackages;
         private final String igVersion;
-        private final Tracer tracer;
         private final AppLogger appLogger;
         private final TemplateLogger LOG;
         private final String interactionId;
@@ -347,7 +334,6 @@ public class OrchestrationEngine {
                     engineInitAt, engineConstructedAt);
             this.igPackages = builder.igPackages;
             this.igVersion = builder.igVersion;
-            this.tracer = builder.tracer;
             this.appLogger = builder.appLogger;
             this.LOG = builder.LOG;
             this.interactionId = builder.interactionId;
@@ -387,8 +373,7 @@ public class OrchestrationEngine {
         }
 
         private void initializeFhirBundleValidators() {
-            Span span = tracer.spanBuilder("OrchestrationEngine.initializeFhirBundleValidators").startSpan();
-            try {
+            
                 LOG.info("Processing SHIN-NY IG Packages... interaction Id: {}", interactionId);
 
                 if (igPackages != null && igPackages.containsKey("fhir-v4")) {
@@ -433,9 +418,7 @@ public class OrchestrationEngine {
                 } else {
                     LOG.warn("No SHIN-NY IG Packages found in igPackages for interaction id :{}", interactionId);
                 }
-            } finally {
-                span.end();
-            }
+            
         }
 
         private CachedFhirBundleValidator buildValidator(ValidatorCacheKey key) {
@@ -555,8 +538,7 @@ public class OrchestrationEngine {
         }
 
         public FhirValidator initializeFhirValidator(String shinNyPackagePath, Map<String, String> basePackages, String profileBaseUrl , String igVersion) {
-            Span span = tracer.spanBuilder("OrchestrationEngine.initializeFhirValidator").startSpan();
-            try {
+            
                 LOG.info("Initializing FHIR Validator for package: {} inteactionId :{} ", shinNyPackagePath,
                         interactionId);
 
@@ -601,7 +583,7 @@ public class OrchestrationEngine {
                         fhirContext,
                         "ig-packages/reference/race.psv");
                 supportChain.addValidationSupport(raceEthnicitySupport);
-                final var prePopulateSupport = new PrePopulateSupport(tracer, appLogger);
+                final var prePopulateSupport = new PrePopulateSupport(appLogger);
                 var prePopulatedValidationSupport = prePopulateSupport.build(fhirContext);
                 prePopulateSupport.addCodeSystems(supportChain, prePopulatedValidationSupport, igVersion);
                 supportChain.addValidationSupport(prePopulatedValidationSupport);
@@ -638,7 +620,7 @@ public class OrchestrationEngine {
                 
                 supportChain.addValidationSupport(prePopulatedValidationSupport);
                 prePopulatedValidationSupport = null;
-                final var postPopulateSupport = new PostPopulateSupport(tracer, appLogger);
+                final var postPopulateSupport = new PostPopulateSupport( appLogger);
                 postPopulateSupport.update(supportChain,profileBaseUrl, igVersion);
                 final var cache = new CachingValidationSupport(supportChain);
                 final var instanceValidator = new FhirInstanceValidator(cache);
@@ -648,9 +630,7 @@ public class OrchestrationEngine {
                 // ExecutorService executorService = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors());
                 // fhirValidator.setExecutorService(executorService);
                 return fhirValidator;                
-            } finally {
-                span.end();
-            }
+            
         }
 
         private String extractProfileUrl(String jsonString) {
@@ -731,11 +711,10 @@ public class OrchestrationEngine {
         public OrchestrationEngine.ValidationResult validate(@NotNull final String payload,
                 final String interactionId, final String requestedIgVersion) {
             final var initiatedAt = Instant.now();
-            Span span = tracer.spanBuilder("OrchestrationEngine.validate").startSpan();
             String resolvedProfileUrl = null;
             String resolvedIgVersion = null;
             boolean dynamicPermitHeld = false;
-            try {
+           
                 try {
                     LOG.info("VALIDATOR -BEGIN initiated At : {} for interactionid:{}", initiatedAt, interactionId);
                     String profileUrl = extractProfileUrl(payload);
@@ -945,9 +924,7 @@ public class OrchestrationEngine {
                         dynamicValidatorPermit.release();
                     }
                 }
-            } finally {
-                span.end();
-            }
+           
 
         }
 
@@ -956,7 +933,6 @@ public class OrchestrationEngine {
             private Map<String, FhirV4Config> igPackages;
             private String igVersion;
             private String interactionId;
-            private Tracer tracer;
             private AppLogger appLogger;
             private TemplateLogger LOG;
             private DynamicValidatorConfig dynamicValidatorConfig;
@@ -992,10 +968,6 @@ public class OrchestrationEngine {
                 return this;
             }
 
-            public Builder withTracer(@NotNull final Tracer tracer) {
-                this.tracer = tracer;
-                return this;
-            }
             public Builder withAppLogger(@NotNull final AppLogger appLogger) {
                 this.appLogger = appLogger;
                 return this;
@@ -1321,7 +1293,6 @@ public class OrchestrationEngine {
             private String igVersion;
             private String sessionId;
             private String interactionId;
-            private Tracer tracer;
             private AppLogger appLogger;
             private TemplateLogger LOG;
             private String requestedIgVersion;
@@ -1374,10 +1345,6 @@ public class OrchestrationEngine {
                 return this;
             }
 
-            public Builder withTracer(@NotNull final Tracer tracer) {
-                this.tracer = tracer;
-                return this;
-            }
 
             public Builder withAppLogger(@NotNull final AppLogger appLogger) {
                 this.appLogger = appLogger;

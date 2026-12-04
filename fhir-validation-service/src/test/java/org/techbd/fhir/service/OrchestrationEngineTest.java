@@ -34,7 +34,6 @@ class OrchestrationEngineTest extends BaseIgValidationTest {
                         realSession = engine.session()
                                         .withPayloads(List.of(payload))
                                         .withSessionId(UuidUtil.generateUuid())
-                                        .withTracer(tracer)
                                         .withInteractionId(INTERACTION_ID)
                                         .addHapiValidationEngine()
                                         .build();
@@ -70,7 +69,6 @@ class OrchestrationEngineTest extends BaseIgValidationTest {
                 try {
                         realSession = engine.session()
                                         .withPayloads(List.of(payload))
-                                        .withTracer(tracer)
                                         .withSessionId(UuidUtil.generateUuid())
                                         .withInteractionId(INTERACTION_ID)
                                         .addHapiValidationEngine()
@@ -78,7 +76,6 @@ class OrchestrationEngineTest extends BaseIgValidationTest {
                         realSession2 = engine.session()
                                         .withPayloads(List.of(payload2))
                                         .withSessionId(UuidUtil.generateUuid())
-                                        .withTracer(tracer)
                                         .withInteractionId(INTERACTION_ID)
                                         .addHapiValidationEngine()
                                         .build();
@@ -104,7 +101,6 @@ class OrchestrationEngineTest extends BaseIgValidationTest {
                 try {
                         session1 = engine.session()
                                         .withPayloads(List.of("payload1"))
-                                        .withTracer(tracer)
                                         .withSessionId(UuidUtil.generateUuid())
                                         .withInteractionId(INTERACTION_ID)
                                         .addHapiValidationEngine()
@@ -112,7 +108,6 @@ class OrchestrationEngineTest extends BaseIgValidationTest {
 
                         session2 = engine.session()
                                         .withPayloads(List.of("payload2"))
-                                        .withTracer(tracer)
                                         .withSessionId(UuidUtil.generateUuid())
                                         .withInteractionId(INTERACTION_ID)
                                         .addHapiValidationEngine()
@@ -140,7 +135,6 @@ class OrchestrationEngineTest extends BaseIgValidationTest {
                 try {
                         realSession = engine.session()
                                         .withPayloads(List.of(payload))
-                                        .withTracer(tracer)
                                         .withSessionId(UuidUtil.generateUuid())
                                         .withInteractionId(INTERACTION_ID)
                                         .addHapiValidationEngine()
@@ -171,7 +165,6 @@ class OrchestrationEngineTest extends BaseIgValidationTest {
                 try {
                         realSession = engine.session()
                                         .withPayloads(List.of(payload))
-                                        .withTracer(tracer)
                                         .withSessionId(UuidUtil.generateUuid())
                                         .withInteractionId(INTERACTION_ID)
                                         .addHapiValidationEngine()
@@ -210,7 +203,6 @@ class OrchestrationEngineTest extends BaseIgValidationTest {
                 try {
                         realSession = engine.session()
                                         .withPayloads(List.of(payload))
-                                        .withTracer(tracer)
                                         .withSessionId(UuidUtil.generateUuid())
                                         .withInteractionId(INTERACTION_ID)
                                         .addHapiValidationEngine()
@@ -243,7 +235,6 @@ class OrchestrationEngineTest extends BaseIgValidationTest {
                 try {
                         realSession = engine.session()
                                         .withPayloads(List.of(payload))
-                                        .withTracer(tracer)
                                         .withInteractionId(INTERACTION_ID)
                                         .withSessionId(UuidUtil.generateUuid())
                                         .addHapiValidationEngine()
@@ -281,7 +272,6 @@ class OrchestrationEngineTest extends BaseIgValidationTest {
                 try {
                         realSession = engine.session()
                                         .withPayloads(List.of(payload))
-                                        .withTracer(tracer)
                                         .withInteractionId(INTERACTION_ID)
                                         .withSessionId(UuidUtil.generateUuid())
                                         .addHapiValidationEngine()
@@ -321,7 +311,6 @@ class OrchestrationEngineTest extends BaseIgValidationTest {
                 try {
                         realSession = engine.session()
                                         .withPayloads(List.of(payload))
-                                        .withTracer(tracer)
                                         .withInteractionId(INTERACTION_ID)
                                         .withSessionId(UuidUtil.generateUuid())
                                         .addHapiValidationEngine()

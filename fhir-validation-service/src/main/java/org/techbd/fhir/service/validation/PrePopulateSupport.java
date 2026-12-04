@@ -17,13 +17,10 @@ import org.techbd.fhir.util.FHIRUtil;
 import org.techbd.fhir.util.FileUtils;
 
 import ca.uhn.fhir.context.FhirContext;
-import io.opentelemetry.api.trace.Span;
-import io.opentelemetry.api.trace.Tracer;
 
 public class PrePopulateSupport {
 
     private final String referenceCodesPath = "ig-packages/reference/";
-    private final Tracer tracer;
     private final TemplateLogger LOG;
     private final List<CodeSystem.ConceptDefinitionComponent> hcpcsConcepts;
     private final List<CodeSystem.ConceptDefinitionComponent> snomedConcepts;
@@ -32,8 +29,7 @@ public class PrePopulateSupport {
     private final List<CodeSystem.ConceptDefinitionComponent> loincConcepts;
     private final List<CodeSystem.ConceptDefinitionComponent> languageConcepts;
 
-    public PrePopulateSupport(final Tracer tracer, final AppLogger appLogger) {
-        this.tracer = tracer;
+    public PrePopulateSupport( final AppLogger appLogger) {
         this.LOG = appLogger.getLogger(PrePopulateSupport.class);
         this.hcpcsConcepts = ConceptReaderUtils.getCodeSystemConcepts_wCode(referenceCodesPath.concat("hcpcs.psv"));
         this.snomedConcepts = ConceptReaderUtils.getCodeSystemConcepts_wCode(referenceCodesPath.concat("snomed.psv"));
@@ -44,30 +40,24 @@ public class PrePopulateSupport {
     }
 
     public PrePopulatedValidationSupport build(FhirContext fhirContext) {
-        Span span = tracer.spanBuilder("PrePopulateSupport.build").startSpan();
-        try {
+      
             PrePopulatedValidationSupport prePopulatedValidationSupport = new PrePopulatedValidationSupport(
                     fhirContext);
             loadValueSets(fhirContext, prePopulatedValidationSupport);
             return prePopulatedValidationSupport;
-        } finally {
-            span.end();
-        }
+        
     }
 
     public void addCodeSystems(ValidationSupportChain validationSupportChain,
             PrePopulatedValidationSupport prePopulatedValidationSupport, String igVersion) {
-        Span span = tracer.spanBuilder("PrePopulateSupport.addCodeSystems").startSpan();
-        try {
+       
             addSnomedCodes(validationSupportChain, prePopulatedValidationSupport);
             addICD10Codes(validationSupportChain, prePopulatedValidationSupport);
             addCPTCodes(validationSupportChain, prePopulatedValidationSupport);
             addHCPCSCodes(validationSupportChain, prePopulatedValidationSupport, igVersion);
             addLoincCodes(validationSupportChain, prePopulatedValidationSupport);
             addLanguageCodes(prePopulatedValidationSupport);
-        } finally {
-            span.end();
-        }
+       
     }
 
     private void addCPTCodes(ValidationSupportChain validationSupportChain,
@@ -119,9 +109,8 @@ public class PrePopulateSupport {
     private void addICD10Codes(ValidationSupportChain validationSupportChain,
             PrePopulatedValidationSupport prePopulatedValidationSupport) {
         LOG.info("PrePopulateSupport:addICD10Codes - BEGIN");
-        Span span = tracer.spanBuilder("PrePopulateSupport.addICD10Codes")
-                .startSpan();
-        try {
+       
+       
             String icd10System = "http://hl7.org/fhir/sid/icd-10-cm";
             CodeSystem existingIcd10 = (CodeSystem) validationSupportChain
                     .fetchCodeSystem(icd10System);
@@ -138,17 +127,14 @@ public class PrePopulateSupport {
                 }
                 existingIcd10.setContent(CodeSystem.CodeSystemContentMode.COMPLETE);
             }
-        } finally {
-            span.end();
-        }
+      
         LOG.info("PrePopulateSupport:addICD10Codes - END");
     }
 
     private void addSnomedCodes(ValidationSupportChain validationSupportChain,
             PrePopulatedValidationSupport prePopulatedValidationSupport) {
         LOG.info("PrePopulateSupport:addSnomedCodes - BEGIN");
-        Span span = tracer.spanBuilder("PrePopulateSupport.addSnomedCodes").startSpan();
-        try {
+       
             String snomedSystem = "http://snomed.info/sct";
             CodeSystem existingSnomed = (CodeSystem) validationSupportChain
                     .fetchCodeSystem(snomedSystem);
@@ -165,32 +151,27 @@ public class PrePopulateSupport {
                 }
                 existingSnomed.setContent(CodeSystem.CodeSystemContentMode.COMPLETE);
             }
-        } finally {
-            span.end();
-        }
+       
         LOG.info("PrePopulateSupport:addSnomedCodes - END");
     }
 
     public void loadValueSets(FhirContext fhirContext, PrePopulatedValidationSupport prePopulatedValidationSupport) {
         LOG.info("PrePopulateSupport:loadValueSets  -BEGIN");
-        Span span = tracer.spanBuilder("PrePopulateSupport.loadValueSets").startSpan();
-        try {
+       
             loadValueSet("ig-packages/vs/2.16.840.1.113762.1.4.1021.32.json", fhirContext,
                     prePopulatedValidationSupport);
             loadValueSet("ig-packages/vs/2.16.840.1.113762.1.4.1240.11.json", fhirContext,
                     prePopulatedValidationSupport);
             loadValueSet("ig-packages/vs/2.16.840.1.113762.1.4.1021.24.json", fhirContext,
                     prePopulatedValidationSupport);
-        } finally {
-            span.end();
-        }
+        
         LOG.info("PrePopulateSupport:loadValueSets  -END");
     }
 
     private void loadValueSet(String filePath, FhirContext fhirContext,
             PrePopulatedValidationSupport prePopulatedValidationSupport) {
-        Span span = tracer.spanBuilder("PrePopulateSupport.loadValueSet").startSpan();
-        try {
+      
+        
             ValueSet valueSet = fhirContext.newJsonParser().parseResource(ValueSet.class,
                     FileUtils.readFile1(filePath));
             try {
@@ -199,9 +180,7 @@ public class PrePopulateSupport {
             } finally {
                 valueSet = null;
             }
-        } finally {
-            span.end();
-        }
+        
     }
 
     private void addExpansionToInclude(ValueSet valueSet) {
@@ -225,8 +204,7 @@ public class PrePopulateSupport {
     private void addLoincCodes(ValidationSupportChain validationSupportChain,
             PrePopulatedValidationSupport prePopulatedValidationSupport) {
         LOG.info("PrePopulateSupport:addLoincCodes - BEGIN");
-        Span span = tracer.spanBuilder("PrePopulateSupport.addLoincCodes").startSpan();
-        try {
+       
             String loincSystem = "http://loinc.org";
             CodeSystem existingLoinc = (CodeSystem) validationSupportChain.fetchCodeSystem(loincSystem);
             if (existingLoinc == null) {
@@ -245,9 +223,7 @@ public class PrePopulateSupport {
                 }
                 existingLoinc.setContent(CodeSystem.CodeSystemContentMode.COMPLETE);
             }
-        } finally {
-            span.end();
-        }
+       
         LOG.info("PrePopulateSupport:addLoincCodes - END");
     }
 

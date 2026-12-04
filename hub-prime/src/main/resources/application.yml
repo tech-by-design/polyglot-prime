@@ -34,9 +34,6 @@ logging:
     ca:
       uhn: WARN
     root: INFO
-    io:
-      opentelemetry: ERROR
-      micrometer: ERROR
 spring:
   profiles:
     active: ${SPRING_PROFILES_ACTIVE}
@@ -157,14 +154,4 @@ org:
           idleTimeout: 60000            # 1 minute – aggressively removes idle connections to avoid unnecessary DB load
           connectionTimeout: 20000      # 20 seconds to wait for a connection from the pool before timing out
           maxLifetime: 1800000          # 30 minutes – maximum lifetime before a connection is replaced (safe for Aurora)
-management:
-  # OpenTelemetry / OpenObserve export is permanently disabled: no metrics or traces leave the service.
-  tracing:
-    enabled: false
-  otlp:
-    metrics:
-      export:
-        enabled: false
-    tracing:
-      export:
-        enabled: false
+

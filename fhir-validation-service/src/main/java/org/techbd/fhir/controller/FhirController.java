@@ -44,9 +44,7 @@ import org.techbd.fhir.config.AppConfig;
 import org.techbd.fhir.service.FHIRService;
 import org.techbd.fhir.service.engine.OrchestrationEngine;
 
-import io.opentelemetry.api.GlobalOpenTelemetry;
-import io.opentelemetry.api.trace.Span;
-import io.opentelemetry.api.trace.Tracer;
+
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -70,7 +68,7 @@ public class FhirController {
         private final DataLedgerApiClient dataLedgerApiClient;
         private final DSLContext primaryDslContext;
         private final FHIRService fhirService;
-        private final Tracer tracer;
+        
 
         public FhirController(final OrchestrationEngine engine,
         final AppConfig appConfig ,final DataLedgerApiClient dataLedgerApiClient,final FHIRService fhirService
@@ -79,7 +77,7 @@ public class FhirController {
                 this.engine = engine;
                 this.fhirService = fhirService;
                 this.dataLedgerApiClient = dataLedgerApiClient;
-                 this.tracer = GlobalOpenTelemetry.get().getTracer("FhirController");
+                
                 this.primaryDslContext = primaryDslContext;
         }
 
@@ -154,8 +152,8 @@ public class FhirController {
                         @Parameter(description = "Optional header to specify data ledger diagnostics.", required = false)@RequestHeader(value = "X-TechBD-Data-Ledger-diagnostics", required = false, defaultValue = "false")
                         boolean dataLedgerDiagnostics,                       
                         HttpServletRequest request, HttpServletResponse response) throws IOException {
-                Span span = tracer.spanBuilder("FhirController.validateBundle").startSpan();
-                try {
+               
+                
 
                         if (tenantId == null || tenantId.trim().isEmpty()) {
                                 LOG.error("FHIRController:Bundle Validate:: Tenant ID is missing or empty");
@@ -191,9 +189,7 @@ public class FhirController {
                         final var result = fhirService.processBundle(payload, requestDetailsMap,  responseParameters);
                         CoreFHIRUtil.addCookieAndHeadersToResponse(response, responseParameters, requestDetailsMap);
                         return result;
-                } finally {
-                        span.end();
-                }
+                
         }
 
         @GetMapping(value = "/Bundle/$status/{bundleSessionId}", produces = { "application/json", "text/html" })
