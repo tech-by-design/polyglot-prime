@@ -10,13 +10,12 @@ import org.techbd.corelib.util.TemplateLogger;
 import org.techbd.fhir.util.ConceptReaderUtils;
 import org.techbd.fhir.util.FHIRUtil;
 
-import io.opentelemetry.api.trace.Span;
-import io.opentelemetry.api.trace.Tracer;
+
 
 public class PostPopulateSupport {
 
     private final String referenceCodesPath = "ig-packages/reference/";
-    private final Tracer tracer;
+  
     private final TemplateLogger LOG;
 
     /*
@@ -29,8 +28,8 @@ public class PostPopulateSupport {
     private final List<ValueSet.ConceptReferenceComponent> customSystemConcepts;
     private final List<ValueSet.ConceptReferenceComponent> languageConcepts;
 
-    public PostPopulateSupport(final Tracer tracer,final AppLogger appLogger) {
-        this.tracer = tracer;
+    public PostPopulateSupport(final AppLogger appLogger) {
+       
         LOG = appLogger.getLogger(PostPopulateSupport.class);
         /*
          * Load each PSV only once.
@@ -44,22 +43,19 @@ public class PostPopulateSupport {
     }
 
     public void update(final ValidationSupportChain validationSupportChain,final String profileBaseUrl, final String igVersion) {
-        Span span = tracer.spanBuilder("PostPopulateSupport.update").startSpan();
-        try {
+        
             addObservationLoincCodes(validationSupportChain, profileBaseUrl);
             addUsCoreSurveyCodes(validationSupportChain, profileBaseUrl);
             addUsCoreConditionCodes(validationSupportChain);
             addUsCoreProcedureCodes(validationSupportChain, igVersion);
             addLanguageSubTags(validationSupportChain);
-        } finally {
-            span.end();
-        }
+        
     }
 
     private void addObservationLoincCodes(final ValidationSupportChain validationSupportChain, final String profileBaseUrl) {
         LOG.info("PostPopulateSupport:addObservationLoincCodes - BEGIN");
-        Span span =tracer.spanBuilder("PostPopulateSupport.addObservationLoincCodes").startSpan();
-        try {
+       
+       
             ValueSet loincValueSet = (ValueSet) validationSupportChain.fetchValueSet(
                             "http://hl7.org/fhir/ValueSet/observation-codes");
             if (loincValueSet != null) {
@@ -84,9 +80,7 @@ public class PostPopulateSupport {
                                 .setSystem(profileBaseUrl
                                                 + "/CodeSystem/NYS-HRSN-Questionnaire"));
             }
-        } finally {
-            span.end();
-        }
+       
         LOG.info("PostPopulateSupport:addObservationLoincCodes - END");
     }
 

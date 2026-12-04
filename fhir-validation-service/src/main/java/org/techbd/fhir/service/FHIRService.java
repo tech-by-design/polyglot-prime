@@ -53,9 +53,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 
 import io.micrometer.common.util.StringUtils;
-import io.opentelemetry.api.GlobalOpenTelemetry;
-import io.opentelemetry.api.trace.Span;
-import io.opentelemetry.api.trace.Tracer;
 import jakarta.annotation.Nonnull;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.Getter;
@@ -75,13 +72,11 @@ public class FHIRService {
 	private final DataLedgerApiClient coreDataLedgerApiClient;
     private final OrchestrationEngine engine;
 	private final DSLContext primaDslContext;
-	private Tracer tracer;
 
 	public FHIRService(AppConfig appConfig, DataLedgerApiClient coreDataLedgerApiClient, OrchestrationEngine engine,
 	@Qualifier("primaryDslContext") final DSLContext primaryDslContext, AppLogger appLogger) {
 		this.appConfig = appConfig;
 		this.coreDataLedgerApiClient = coreDataLedgerApiClient;
-		this.tracer = GlobalOpenTelemetry.get().getTracer("FHIRService");
 		this.engine = engine;
 		this.primaDslContext = primaryDslContext;
 		LOG = appLogger.getLogger(FHIRService.class);
@@ -117,8 +112,7 @@ public class FHIRService {
     public Object processBundle(final @RequestBody @Nonnull String payload, final Map<String, Object> requestParameters,
             final Map<String, Object> responseParameters)
             throws IOException {
-        final Span span = tracer.spanBuilder("FHIRService.processBundle").startSpan();
-        try {
+        
             final var start = Instant.now();
 			String interactionId = (String)requestParameters.get(Constants.INTERACTION_ID);
 			final String tenantId = (String)requestParameters.get(Constants.TENANT_ID);
@@ -218,9 +212,7 @@ public class FHIRService {
             LOG.info("Bundle processing end for interaction id: {} Time Taken: {} milliseconds", interactionId,
                     timeElapsed.toMillis());
             return payloadWithDisposition;
-        } finally {
-            span.end();
-        }
+        
     }
 
 	@SuppressWarnings("unchecked")
@@ -236,21 +228,16 @@ public class FHIRService {
 	}
 
 	public void validateJson(final JsonNode jsonNode, final String interactionId) {
-		final Span validateJsonSpan = tracer.spanBuilder("FHIRService.validateJson").startSpan();
-		try {
+		
             if (jsonNode == null) {
             throw new JsonValidationException(ErrorCode.INVALID_JSON);
             }
-            } finally {
-            validateJsonSpan.end();
-            }
+           
 
 	}
 
 	public void validateBundleProfileUrl(final JsonNode rootNode, final String interactionId) {
-		final Span validateJsonSpan = tracer.spanBuilder("FHIRService.validateBundleProfileUrl").startSpan();
 		
-			try {
 				final JsonNode metaNode = rootNode.path("meta").path("profile");
 
 				final List<String> profileList = Optional.ofNullable(metaNode)
@@ -271,10 +258,7 @@ public class FHIRService {
 					throw new JsonValidationException(ErrorCode.INVALID_BUNDLE_PROFILE);
 				}
 
-		} finally {
-			validateJsonSpan.end();
-		}
-
+		
 	}
 	
 
@@ -306,7 +290,6 @@ public class FHIRService {
 			final String sourceType,
 			final String requestUriToBeOverriden,
 			final String coRrelationId) throws IOException {
-		final Span span = tracer.spanBuilder("FHIRService.registerOriginalPayload").startSpan();
 		try {
 			final var jooqCfg = primaDslContext.configuration();
 			LOG.info(
@@ -347,9 +330,7 @@ public class FHIRService {
 		} catch (final Exception e) {
 			LOG.error("ERROR:: REGISTER Original Payload for interaction id: {}: {}",
 					interactionId, e.getMessage(), e);
-		} finally {
-			span.end();
-		}
+		} 
 	}
 
 	@Transactional
@@ -361,7 +342,7 @@ public class FHIRService {
 			final String masterInteractionId,
 			final String sourceType,
 			final String requestUriToBeOverriden) throws IOException {
-		final Span span = tracer.spanBuilder("FHIRService.registerValidationResults").startSpan();
+		
 		try {
 			final var jooqCfg = primaDslContext.configuration();
 			LOG.info("FHIRService REGISTER Validation Results BEGIN  for interaction id: {}",interactionId);
@@ -399,8 +380,6 @@ public class FHIRService {
 			LOG.error("ERROR:: REGISTER Validation Results for interaction id: {}: {}",
 					interactionId, e.getMessage(), e);
 			return null;
-		} finally {
-			span.end();
 		}
 	}
 
@@ -446,8 +425,7 @@ public class FHIRService {
 
 	private Map<String, Object> validate(final Map<String,Object> requestParameters, final String payload,
             final String interactionId, final String provenance, final String sourceType) {
-        final Span span = tracer.spanBuilder("FhirService.validate").startSpan();
-		try {
+        
 			final var start = Instant.now();
 			LOG.info("FHIRService  - Validate -BEGIN for interactionId: {} ", interactionId);
 			final var igPackages = appConfig.getIgPackages();
@@ -459,7 +437,6 @@ public class FHIRService {
 					.withInteractionId(interactionId)
 					.withPayloads(List.of(payload))
 					.withFhirProfileUrl(FHIRUtil.getBundleProfileUrl())
-					.withTracer(tracer)
 					.withFhirIGPackages(igPackages)
                     .withRequestedIgVersion(requestedIgVersion)
 					.addHapiValidationEngine(); // by default
@@ -506,19 +483,9 @@ public class FHIRService {
 				LOG.info("FHIRService  - Validate -END for interaction id: {} Time Taken : {}  milliseconds",
 						interactionId, timeElapsed.toMillis());
 			}
-		} finally {
-			span.end();
-		}
+		
 	}
 
-	
-
-	
-	
-
-	
-
-	
 
 	public String getValue(final SecretsManagerClient secretsClient, final String secretName) {
 		LOG.debug("FHIRService:: getValue  - Get Value of secret with name  : {} -BEGIN", secretName);
@@ -673,8 +640,8 @@ public class FHIRService {
 			final String outboundHttpMessage, 
                         final String payload,
 			final String groupInteractionId, final String masterInteractionId, final String sourceType) {
-		final Span span = tracer.spanBuilder("FHIRService.registerStateForward").startSpan();
-		try {
+		
+		
 			LOG.info("REGISTER State Forward : BEGIN for inteaction id  : {} tenant id : {}",
 					bundleAsyncInteractionId, tenantId);
 			final var forwardedAt = OffsetDateTime.now();
@@ -727,17 +694,14 @@ public class FHIRService {
 						tenantId,
 						e);
 			}
-		} finally {
-			span.end();
-		}
+		
 	}
 
 	private void registerStateComplete(final org.jooq.Configuration jooqCfg, final String bundleAsyncInteractionId,
 			final String requestURI, final String tenantId,
 			final String response, final String provenance, final String groupInteractionId, final String masterInteractionId,
 			final String sourceType,Map<String,Object> requestParameters) {
-		final Span span = tracer.spanBuilder("FHIRService.registerStateComplete").startSpan();
-		try {
+		
 			LOG.info("REGISTER State Complete : BEGIN for interaction id :  {} tenant id : {}",
 					bundleAsyncInteractionId, tenantId);
 			final var forwardRIHR = new RegisterInteractionFhirRequest();
@@ -788,17 +752,14 @@ public class FHIRService {
 						+ forwardRIHR.getName()
 						+ " forwardRIHR error", bundleAsyncInteractionId, tenantId, e);
 			}
-		} finally {
-			span.end();
-		}
+		
 	}
 
 	private void registerStateFailed(final org.jooq.Configuration jooqCfg, final String bundleAsyncInteractionId,
 			final String requestURI, final String tenantId,
 			final String response, final String provenance, final String groupInteractionId, final String masterInteractionId,
 			final String sourceType,Map<String,Object> requestParameters) {
-		final Span span = tracer.spanBuilder("FHIRService.registerStateFailed").startSpan();
-		try {
+		
 			LOG.info("REGISTER State Fail : BEGIN for interaction id :  {} tenant id : {}",
 					bundleAsyncInteractionId, tenantId);
 			final var forwardRIHR = new RegisterInteractionFhirRequest();
@@ -854,9 +815,7 @@ public class FHIRService {
 						+ " forwardRIHR error", bundleAsyncInteractionId, tenantId, e);
 						
 			}
-		} finally {
-			span.end();
-		}
+		
 	}
 
 	private void registerStateFailure(final org.jooq.Configuration jooqCfg, final String dataLakeApiBaseURL,
@@ -864,8 +823,7 @@ public class FHIRService {
 			final String requestURI, final String tenantId,
 			final String provenance, final String groupInteractionId, final String masterInteractionId,
 			final String sourceType, Map<String, Object> requestParameters) {
-		final Span span = tracer.spanBuilder("FhirService.registerStateFailure").startSpan();
-		try {
+		
 			LOG.error(
 					"Register State Failure - Exception while sending FHIR payload to datalake URL {} for interaction id {}",
 					dataLakeApiBaseURL, bundleAsyncInteractionId, error);
@@ -964,9 +922,7 @@ public class FHIRService {
 						tenantId,
 						e);
 			}
-		} finally {
-			span.end();
-		}
+		
 	}
 
 	private String getBaseUrl(final HttpServletRequest request) {
