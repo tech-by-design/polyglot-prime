@@ -70,6 +70,8 @@ public class AppConfig {
         //private Map<String, Map<String, String>> shinnyPackages;
         private Map<String, ShinnyPackageConfig> shinnyPackages;
         private Map<String, String> basePackages;
+        /** Loaded on demand, not at startup. */
+        private ShinnyPackageConfig defaultPackage;
     }
 
     @Getter

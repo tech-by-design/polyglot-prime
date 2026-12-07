@@ -41,6 +41,7 @@ import org.hl7.fhir.r4.model.Bundle;
 import org.hl7.fhir.r4.model.OperationOutcome;
 import org.hl7.fhir.r4.model.OperationOutcome.IssueSeverity;
 import org.hl7.fhir.r4.model.OperationOutcome.OperationOutcomeIssueComponent;
+import org.hl7.fhir.r4.model.ValueSet;
 import org.springframework.stereotype.Component;
 import org.techbd.corelib.config.Configuration;
 import org.techbd.corelib.util.AppLogger;
@@ -53,6 +54,7 @@ import org.techbd.fhir.config.AppConfig.ShinnyPackageConfig;
 import org.techbd.fhir.config.AppConfig.ValidationConcurrencyConfig;
 import org.techbd.fhir.exceptions.ErrorCode;
 import org.techbd.fhir.exceptions.JsonValidationException;
+import org.techbd.fhir.service.engine.OrchestrationEngine.OrchestrationSession;
 import org.techbd.fhir.service.validation.FhirBundleValidator;
 import org.techbd.fhir.service.validation.PostPopulateSupport;
 import org.techbd.fhir.service.validation.PrePopulateSupport;
@@ -618,10 +620,21 @@ public class OrchestrationEngine {
                     supportChain.addValidationSupport(remoteTermSvc);
                 }*/
                 
-                supportChain.addValidationSupport(prePopulatedValidationSupport);
+                for (String valueSetUrl : List.of(
+                        "http://hl7.org/fhir/ValueSet/observation-codes",
+                        "http://hl7.org/fhir/us/core/ValueSet/us-core-survey-codes",
+                        "http://hl7.org/fhir/us/core/ValueSet/us-core-condition-code",
+                        "http://hl7.org/fhir/us/core/ValueSet/us-core-procedure-code",
+                        "http://hl7.org/fhir/ValueSet/languages")) {
+                    ValueSet valueSet = (ValueSet) supportChain.fetchValueSet(valueSetUrl);
+                    if (valueSet != null) {
+                        prePopulatedValidationSupport.addValueSet(valueSet);
+                    }
+                }
+
+                final var postPopulateSupport = new PostPopulateSupport(appLogger);
+                postPopulateSupport.update(supportChain, profileBaseUrl, igVersion);
                 prePopulatedValidationSupport = null;
-                final var postPopulateSupport = new PostPopulateSupport( appLogger);
-                postPopulateSupport.update(supportChain,profileBaseUrl, igVersion);
                 final var cache = new CachingValidationSupport(supportChain);
                 final var instanceValidator = new FhirInstanceValidator(cache);
                 
@@ -759,6 +772,15 @@ public class OrchestrationEngine {
                             }
                         }
 
+                        ShinnyPackageConfig defaultPackage = fhirV4Config == null
+                                ? null
+                                : fhirV4Config.getDefaultPackage();
+                        if (matchingPackage == null
+                                && defaultPackage != null
+                                && Objects.equals(defaultPackage.getPackagePath(), shinNyPackagePath)) {
+                            matchingPackage = defaultPackage;
+                        }
+
                         Map<String, String> basePackages = matchingPackage != null
                                 && matchingPackage.getBasePackages() != null
                                         ? matchingPackage.getBasePackages()
@@ -790,6 +812,28 @@ public class OrchestrationEngine {
                         }
                     } else {
                         bundleValidator = findFhirBundleValidator(profileUrl);
+                        ShinnyPackageConfig defaultPackage = fhirV4Config == null
+                                ? null
+                                : fhirV4Config.getDefaultPackage();
+                        if (bundleValidator == null
+                                && dynamicValidators != null
+                                && defaultPackage != null
+                                && Objects.equals(
+                                        FHIRUtil.getProfileUrl(
+                                                defaultPackage.getProfileBaseUrl(), FHIRUtil.BUNDLE),
+                                        profileUrl)) {
+                            final Map<String, String> basePackages = defaultPackage.getBasePackages() != null
+                                    ? defaultPackage.getBasePackages()
+                                    : defaultBasePackages;
+                            final ValidatorCacheKey cacheKey = ValidatorCacheKey.create(
+                                    defaultPackage.getPackagePath(),
+                                    defaultPackage.getIgVersion(),
+                                    defaultPackage.getProfileBaseUrl(),
+                                    basePackages);
+                            acquireDynamicValidatorPermit(defaultPackage.getIgVersion(), interactionId);
+                            dynamicPermitHeld = true;
+                            bundleValidator = getOrCreateDynamicValidator(cacheKey);
+                        }
                         if (bundleValidator == null && dynamicValidators != null
                                 && dynamicValidators.estimatedSize() > 0) {
                             acquireDynamicValidatorPermit(null, interactionId);

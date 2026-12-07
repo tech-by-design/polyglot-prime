@@ -74,6 +74,12 @@ public class FHIRUtil {
                     }
                 }
             }
+            AppConfig.ShinnyPackageConfig defaultPackage = fhirV4Config.getDefaultPackage();
+            if (defaultPackage != null && defaultPackage.getProfileBaseUrl() != null) {
+                allowedProfileUrls.add(getProfileUrl(
+                        defaultPackage.getProfileBaseUrl(),
+                        BUNDLE));
+            }
         }
 
         return allowedProfileUrls;
