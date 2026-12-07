@@ -9,5 +9,5 @@ org:
             ig-version: 1.9.4
         default-package:
           profile-base-url: http://test.shinny.org/us/ny/hrsn
-          package-path: ig-packages/shin-ny-ig/test-shinny/v2.0.0
-          ig-version: 2.0.0
+          package-path: ig-packages/shin-ny-ig/test-shinny/v2.0.1
+          ig-version: 2.0.1
