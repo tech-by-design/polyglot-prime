@@ -8,7 +8,6 @@ on:
         required: true
         type: choice
         options:
-          - devl
           - uat
           - prod
 
@@ -46,11 +45,6 @@ jobs:
           ENV="${{ github.event.inputs.environment }}"
 
           case "$ENV" in
-            devl)
-              echo "HUB=aws/hub-ui-dev-techbd.org/.env" >> $GITHUB_OUTPUT
-              echo "FHIR=aws/hub-fhir-dev-techbd.org/.env" >> $GITHUB_OUTPUT
-              echo "CSV=aws/hub-csv-dev-techbd.org/.env" >> $GITHUB_OUTPUT
-              ;;
             uat)
               echo "HUB=aws/hub-ui-uat-techbd.org/.env" >> $GITHUB_OUTPUT
               echo "FHIR=aws/hub-fhir-uat-techbd.org/.env" >> $GITHUB_OUTPUT
