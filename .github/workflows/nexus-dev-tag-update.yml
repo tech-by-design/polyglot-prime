@@ -36,7 +36,7 @@ jobs:
           cd infrastructure-prime
 
           sed -i "s/TAG=.*/TAG=${{ github.ref_name }}/g" aws/hub-csv-dev-techbd.org/.env
-          sed -i "s/TAG=.*/TAG=${{ github.ref_name }}/g" aws/hub-fhir-dev-techbd.orgg/.env
+          sed -i "s/TAG=.*/TAG=${{ github.ref_name }}/g" aws/hub-fhir-dev-techbd.org/.env
           sed -i "s/TAG=.*/TAG=${{ github.ref_name }}/g" aws/hub-ui-dev-techbd.org/.env
 
       - name: Commit changes
