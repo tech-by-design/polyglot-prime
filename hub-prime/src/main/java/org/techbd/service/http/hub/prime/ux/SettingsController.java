@@ -6,10 +6,6 @@ import jakarta.servlet.http.HttpSession;
 import lib.aide.tabular.JooqRowsSupplier;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
-import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.http.ResponseEntity;
@@ -48,20 +44,6 @@ public class SettingsController {
     @RouteMapping(label = "Settings", siblingOrder = 90)
     @GetMapping("/settings")
     public String settings(HttpServletRequest request) {
-
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-
-        if (authentication instanceof OAuth2AuthenticationToken token
-                && token.getPrincipal() instanceof DefaultOAuth2User user) {
-
-            String authProvider = user.getAttribute("authProvider");
-
-            // GitHub users should only see FHIR Rules
-            if ("github".equalsIgnoreCase(authProvider)) {
-                return "redirect:/settings/fhir-rules";
-            }
-        }
-
         HttpSession session = request.getSession(false);
 
         Boolean configAccess = session != null
