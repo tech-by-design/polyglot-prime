@@ -16,9 +16,6 @@
     <packaging>jar</packaging>
     <name>Java Core Library for Nexus</name>
     <description>Standalone JAR for Core Library</description>
-    <properties>
-        <aws.sdk.version>2.28.0</aws.sdk.version>
-	</properties>
     <dependencies>
         <dependency>
             <groupId>org.techbd.udi.auto</groupId>
@@ -30,7 +27,7 @@
         <dependency>
             <groupId>software.amazon.awssdk</groupId>
             <artifactId>secretsmanager</artifactId>
-            <version>2.17.87</version>
+            <version>${aws.sdk.version}</version>
         </dependency>
         <!-- <dependency>
             <groupId>software.amazon.awssdk</groupId>
@@ -62,9 +59,8 @@
         <dependency>
             <groupId>com.squareup.okio</groupId>
             <artifactId>okio</artifactId>
-            <version>3.9.1</version>
         </dependency>
-      
+
         <dependency>
             <groupId>org.bouncycastle</groupId>
             <artifactId>bcprov-jdk18on</artifactId>
@@ -98,7 +94,7 @@
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
-            <version>42.7.11</version>
+            <version>42.7.14</version>
         </dependency>
         <!-- <dependency>
             <groupId>com.opencsv</groupId>
@@ -158,7 +154,33 @@
         <dependency>
             <groupId>com.nimbusds</groupId>
             <artifactId>oauth2-oidc-sdk</artifactId>
-            <version>10.8</version> <!-- Check for the latest version -->
+            <version>10.8</version>
+        </dependency>
+        <dependency>
+            <groupId>com.nimbusds</groupId>
+            <artifactId>nimbus-jose-jwt</artifactId>
+            <version>9.48</version>
+        </dependency>
+        <dependency>
+            <!-- via commons-vfs2-spring-boot-starter 1.0.1-RELEASE (ships 2.7.0) -->
+            <groupId>org.apache.commons</groupId>
+            <artifactId>commons-vfs2</artifactId>
+            <version>2.10.0</version>
+        </dependency>
+        <dependency>
+            <!-- via HAPI FHIR / OpenTelemetry -->
+            <groupId>com.google.guava</groupId>
+            <artifactId>guava</artifactId>
+            <version>33.8.0-jre</version>
+        </dependency>
+        <dependency>
+            <!--
+            Only consumer is opentelemetry-proto (via micrometer-registry-otlp), which is generated for
+            protobuf 4.x (needs >= 4.28.3, uses com.google.protobuf.RuntimeVersion). Do not pin to 3.x.
+            -->
+            <groupId>com.google.protobuf</groupId>
+            <artifactId>protobuf-java</artifactId>
+            <version>4.36.2</version>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
