@@ -16,9 +16,6 @@
     <packaging>jar</packaging>
     <name>Fhir Validation Service</name>
     <description>Standalone application for FHIR Validation</description>
-    <properties>
-        <aws.sdk.version>2.28.0</aws.sdk.version>
-	</properties>
     <repositories>
 		<!-- Used in higher environments where the .m2 repository is copied to the project base directory -->
 		<repository>
@@ -51,7 +48,6 @@
         <dependency>
             <groupId>software.amazon.awssdk</groupId>
             <artifactId>secretsmanager</artifactId>
-            <version>2.17.87</version>
         </dependency>
         <!-- <dependency>
             <groupId>software.amazon.awssdk</groupId>
@@ -61,12 +57,10 @@
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
-            <version>2.17.1</version>
         </dependency>
         <dependency>
             <groupId>com.fasterxml.jackson.dataformat</groupId>
             <artifactId>jackson-dataformat-yaml</artifactId>
-            <version>2.17.1</version>
         </dependency>
         <dependency>
             <groupId>org.projectlombok</groupId>
@@ -81,12 +75,11 @@
         <!-- <dependency>
             <groupId>com.squareup.okio</groupId>
             <artifactId>okio</artifactId>
-            <version>3.9.1</version>
         </dependency> -->
         <dependency>
             <groupId>org.bouncycastle</groupId>
             <artifactId>bcprov-jdk18on</artifactId>
-            <version>1.84</version>
+            <version>1.85</version>
         </dependency>
         <dependency>
             <groupId>ca.uhn.hapi.fhir</groupId>
@@ -116,7 +109,7 @@
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
-            <version>42.7.11</version>
+            <version>42.7.14</version>
         </dependency>
         <!-- <dependency>
             <groupId>com.opencsv</groupId>
@@ -172,7 +165,7 @@
         <dependency>
 			<groupId>org.springdoc</groupId>
 			<artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
-			<version>2.5.0</version>
+			<version>2.8.17</version>
 		</dependency>
         <dependency>
 			<groupId>org.springframework.boot</groupId>
