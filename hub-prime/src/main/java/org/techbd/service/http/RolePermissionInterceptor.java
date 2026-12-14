@@ -9,7 +9,6 @@ import jakarta.servlet.http.HttpSession;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
@@ -20,19 +19,12 @@ public class RolePermissionInterceptor implements HandlerInterceptor {
 
     private static final Logger LOG = LoggerFactory.getLogger(RolePermissionInterceptor.class);
 
-    @Value("${AUTH_PROVIDER:github}")
-    private String authProvider;
-
     @Override
     @SuppressWarnings("unchecked")
     public boolean preHandle(HttpServletRequest request,
             HttpServletResponse response,
             Object handler) throws Exception {
 
-        if ("github".equalsIgnoreCase(authProvider)) {
-                return true;
-            }
-            
         String uri = request.getRequestURI();
 
         if (Constant.isLogoAsset(uri)) {
@@ -46,17 +38,6 @@ public class RolePermissionInterceptor implements HandlerInterceptor {
             response.sendRedirect("/permission-denied?reason=no-active-session");
             return false;
         }
-        Boolean isSuperRole = (Boolean) session.getAttribute(Constant.SUPER_ROLE);
-
-        if (uri.startsWith("/settings")
-                && Boolean.TRUE.equals(isSuperRole)
-                && "github".equalsIgnoreCase(authProvider)) {
-
-            LOG.warn("Access denied");
-            response.sendError(HttpServletResponse.SC_FORBIDDEN);
-            return false;
-        }
-
         String role = (String) session.getAttribute(Constant.USER_ROLE);
 
          Map<String, List<ScreenPermission>> rolePermissions =

@@ -10,7 +10,6 @@ import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.techbd.service.http.RouteRegistry.RouteInfo;
 import org.techbd.service.http.hub.prime.route.RoutesTree.HtmlAnchor;
@@ -21,8 +20,6 @@ import jakarta.servlet.http.HttpSession;
 @Service
 public class PermissionService {
 
-    @Value("${AUTH_PROVIDER:github}")
-    private String authProvider;
     private static final Logger LOG = LoggerFactory.getLogger(FusionAuthUsersService.class);
     private final DSLContext dsl;
 
@@ -79,11 +76,6 @@ public class PermissionService {
             return List.of();
         }
 
-        if ("github".equalsIgnoreCase(authProvider)) {
-        return allLinks.stream()
-                        .filter(link -> !"Settings".equals(link.text()))
-                        .collect(Collectors.toList());
-            }
         try {
             HttpSession session = request.getSession(false);
             if (session == null) {
@@ -120,9 +112,6 @@ public class PermissionService {
     @SuppressWarnings("null")
     public boolean isAllowedForRole(String linkText, HttpServletRequest request) {
 
-         if ("github".equalsIgnoreCase(authProvider)) {
-                    return true;
-                }
         if (linkText == null || linkText.isBlank()) {
             return false;
         }
