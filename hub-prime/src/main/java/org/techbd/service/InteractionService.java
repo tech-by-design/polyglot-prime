@@ -18,7 +18,6 @@ import org.techbd.conf.Configuration;
 import org.techbd.service.http.hub.prime.AppConfig;
 import org.techbd.service.constants.SourceType;
 import org.techbd.service.http.FusionAuthUserAuthorizationFilter;
-import org.techbd.service.http.GitHubUserAuthorizationFilter;
 import org.techbd.service.http.Interactions;
 import org.techbd.service.http.Interactions.RequestResponseEncountered;
 import org.techbd.udi.auto.jooq.ingress.routines.RegisterUserInteraction;
@@ -47,9 +46,6 @@ public class InteractionService {
 
     @Value("${org.techbd.service.http.interactions.saveUserDataToInteractions:true}")
     private boolean saveUserDataToInteractions;
-
-    @Value("${AUTH_PROVIDER:github}")
-    private String authProvider;
 
     @Transactional
     public void saveInteractionToDatabase(RequestResponseEncountered rre, String requestURI, 
@@ -83,45 +79,19 @@ public class InteractionService {
                     final var sessionId = origRequest.getRequestedSessionId();
                     var userRole = "API_ROLE";
 
-                    Optional<?> curUser = Optional.empty();
-
-                    if ("fusionauth".equalsIgnoreCase(authProvider)) {
-                        curUser = FusionAuthUserAuthorizationFilter.getAuthenticatedUser(origRequest);
-                    } else if ("github".equalsIgnoreCase(authProvider)) {
-                        curUser = GitHubUserAuthorizationFilter.getAuthenticatedUser(origRequest);
-                    }
+                    Optional<FusionAuthUserAuthorizationFilter.AuthenticatedUser> curUser =
+                            FusionAuthUserAuthorizationFilter.getAuthenticatedUser(origRequest);
 
                     if (curUser.isPresent()) {
-                        Object user = curUser.get();
-
-                        if ("fusionauth".equalsIgnoreCase(authProvider)) {
-                            final var faUser = ((FusionAuthUserAuthorizationFilter.AuthenticatedUser) user).faUser();
-                            if (faUser != null) {
-                                curUserName = Optional.ofNullable(faUser.name()).orElse("NO_DATA");
-                                userId = Optional.ofNullable(faUser.fusionAuthId()).orElse("NO_DATA");
-                            }
-
-                            userRole = ((FusionAuthUserAuthorizationFilter.AuthenticatedUser) user)
-                                    .principal()
-                                    .getAuthorities()
-                                    .stream()
-                                    .map(GrantedAuthority::getAuthority)
-                                    .collect(Collectors.joining(","));
-
-                        } else if ("github".equalsIgnoreCase(authProvider)) {
-                            final var ghUser = ((GitHubUserAuthorizationFilter.AuthenticatedUser) user).ghUser();
-                            if (ghUser != null) {
-                                curUserName = Optional.ofNullable(ghUser.name()).orElse("NO_DATA");
-                                userId = Optional.ofNullable(ghUser.gitHubId()).orElse("NO_DATA");
-                            }
-
-                            userRole = ((GitHubUserAuthorizationFilter.AuthenticatedUser) user)
-                                    .principal()
-                                    .getAuthorities()
-                                    .stream()
-                                    .map(GrantedAuthority::getAuthority)
-                                    .collect(Collectors.joining(","));
+                        final var authenticatedUser = curUser.get();
+                        final var faUser = authenticatedUser.faUser();
+                        if (faUser != null) {
+                            curUserName = Optional.ofNullable(faUser.name()).orElse("NO_DATA");
+                            userId = Optional.ofNullable(faUser.fusionAuthId()).orElse("NO_DATA");
                         }
+                        userRole = authenticatedUser.principal().getAuthorities().stream()
+                                .map(GrantedAuthority::getAuthority)
+                                .collect(Collectors.joining(","));
 
                         LOG.info("userRole: " + userRole);
                         userRole = "DEFAULT_ROLE"; // TODO: remove when real role mapping is implemented

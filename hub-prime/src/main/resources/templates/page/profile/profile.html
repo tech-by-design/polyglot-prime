@@ -86,10 +86,6 @@
     <div class="profile-details">
 
         <h2>[[${#strings.listJoin(#authentication.principal.attributes['name'], ', ')}]]</h2>
-        <span th:if="${session.authenticatedUser.principal.attributes['authProvider'] == 'github'}"
-            th:text="${session.authenticatedUser.principal.attributes['login']}">
-        </span>
- 
         <!-- Show only if email exists -->
         <p>[[${#authentication.principal.attributes['email']}]]</p>
 

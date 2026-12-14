@@ -44,8 +44,6 @@ public class SecurityConfig {
     @Autowired(required = false)
     private FusionAuthUserAuthorizationFilter fusionAuthAuthorizationFilter;
 
-    @Autowired(required = false)
-    private GitHubUserAuthorizationFilter gitHubUserAuthorizationFilter;
 //     @Autowired
 // private RlsInitializationFilter rlsInitializationFilter;
 
@@ -68,10 +66,6 @@ public class SecurityConfig {
     @Value("${SPRING_SECURITY_OAUTH2_LOGOUT_REDIRECT_URI}")
     private String logoutRedirectUrl;
    
-    @Value("${AUTH_PROVIDER:github}")
-    private String authProvider;
-    
-
     @Bean
     public SecurityFilterChain statelessSecurityFilterChain(final HttpSecurity http) throws Exception {
         // Stateless configuration for bundle endpoints
@@ -110,31 +104,17 @@ public class SecurityConfig {
                                 .permitAll())
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(sessionManagement -> {
-            // Dynamically adjust session timeout behavior based on the authentication provider
-                        if ("github".equalsIgnoreCase(authProvider)) {
-                            sessionManagement
-                                    .invalidSessionUrl(Constant.SESSION_TIMEOUT_URL)
-                                    .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED);
-                        }  else if ("fusionauth".equalsIgnoreCase(authProvider)) {
-                                final String invalidSessionUrl =
-                                        Constant.LOGIN_PAGE_URL + "?sessionExpired=true";
-                                LOG.info(
-                                        "Configuring session management for FusionAuth. " +
-                                        "Invalid session URL: {}",
-                                        invalidSessionUrl
-                                );
-                                sessionManagement
-                                        .invalidSessionUrl(invalidSessionUrl)
-                                        .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED);
-                        }
-                    });
+                    final String invalidSessionUrl = Constant.LOGIN_PAGE_URL + "?sessionExpired=true";
+                    LOG.info(
+                            "Configuring session management for FusionAuth. Invalid session URL: {}",
+                            invalidSessionUrl);
+                    sessionManagement
+                            .invalidSessionUrl(invalidSessionUrl)
+                            .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED);
+                });
                   if (fusionAuthAuthorizationFilter != null) {
                         http.addFilterAfter(fusionAuthAuthorizationFilter, UsernamePasswordAuthenticationFilter.class);
                     }
-
-                    if (gitHubUserAuthorizationFilter != null) {
-                        http.addFilterAfter(gitHubUserAuthorizationFilter, UsernamePasswordAuthenticationFilter.class);
-                    }   
                     
             //         http.addFilterAfter(
             //                rlsInitializationFilter,

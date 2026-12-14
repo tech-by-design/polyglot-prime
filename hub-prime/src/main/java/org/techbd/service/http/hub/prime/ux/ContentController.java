@@ -5,10 +5,6 @@ import java.util.List;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
-import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -45,22 +41,7 @@ public class ContentController {
     @GetMapping("/content")
     @RouteMapping(label = "Content", siblingOrder = 9)
     public String fhirContent( final HttpServletRequest request) {
-    
-    Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-    if (authentication instanceof OAuth2AuthenticationToken token
-            && token.getPrincipal() instanceof DefaultOAuth2User user) {
-
-        String authProvider = (String) user.getAttribute("authProvider");
-
-        if ("github".equalsIgnoreCase(authProvider)) {
-        return "redirect:/content/screenings";
-        }
-    }
-    return "redirect:" +
-           permissionService.getDefaultRoute(
-                "/content",
-                request
-           );
+        return "redirect:" + permissionService.getDefaultRoute("/content", request);
     }
 
     @GetMapping("/content/screenings")

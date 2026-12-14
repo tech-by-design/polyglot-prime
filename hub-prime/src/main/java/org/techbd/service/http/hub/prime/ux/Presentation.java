@@ -9,13 +9,11 @@ import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 import org.springframework.ui.Model;
 import org.techbd.conf.Configuration;
 import org.techbd.service.http.FusionAuthUserAuthorizationFilter;
-import org.techbd.service.http.GitHubUserAuthorizationFilter;
 import org.techbd.service.http.SandboxHelpers;
 import org.techbd.service.http.hub.prime.AppConfig;
 import org.techbd.service.http.hub.prime.route.RoutesTree;
@@ -27,9 +25,6 @@ import jakarta.servlet.http.HttpServletRequest;
 @Service
 public class Presentation {
 
-    @Value("${AUTH_PROVIDER:github}")
-    private String authProvider;
-    
     @SuppressWarnings("unused")
     private static final Logger LOG = LoggerFactory.getLogger(Presentation.class.getName());
 
@@ -80,22 +75,8 @@ public class Presentation {
         // make the request, authUser available to templates
         model.addAttribute("appVersion", this.appConfig.getVersion());
         model.addAttribute("req", request);
-        Object authUser;
-        if ("fusionauth".equalsIgnoreCase(authProvider)) {
-            authUser = FusionAuthUserAuthorizationFilter.getAuthenticatedUser(request);
-        } else {
-            authUser = GitHubUserAuthorizationFilter.getAuthenticatedUser(request);
-        }
-             List<HtmlAnchor> allowedLinks;
-        if ("fusionauth".equalsIgnoreCase(authProvider)) {
-            allowedLinks = permissionService.filterLinksByRole(navPrimeLinks, request);
-        } else {
-            // GitHub users should see the original navigation
-            allowedLinks = navPrimeLinks.stream()
-                    .filter(link -> !"Settings".equals(link.text()))
-                    .filter(link -> !shouldHideNavigationLink(link.text()))
-                    .toList();
-        }
+        Object authUser = FusionAuthUserAuthorizationFilter.getAuthenticatedUser(request);
+        List<HtmlAnchor> allowedLinks = permissionService.filterLinksByRole(navPrimeLinks, request);
 
         model.addAttribute("navPrime", allowedLinks);
         model.addAttribute("authUser", authUser);
@@ -130,13 +111,6 @@ public class Presentation {
         return templateName;
     }
 
-    private boolean shouldHideNavigationLink(final String text) {
-        if (!"github".equalsIgnoreCase(authProvider)) {
-            return false;
-        }
-        return text != null && ("Monitoring".equalsIgnoreCase(text) || "Source Monitoring".equalsIgnoreCase(text));
-    }
-
     protected void registerActiveRoute(final Model model, final HttpServletRequest request) {
         final var activeRouteFound = navPrimeTree.findNode(request.getRequestURI());
         if (activeRouteFound.isEmpty()) {
@@ -164,7 +138,6 @@ public class Presentation {
                         .orElse(Integer.MAX_VALUE)))
                  .map(sibling -> new HtmlAnchor(sibling))
                 .filter(link -> permissionService.isAllowedForRole(link.text(), request))
-                .filter(link -> !shouldHideNavigationLink(link.text()))
                 .map(HtmlAnchor::intoMap)           
                 .collect(Collectors.toList());
 
@@ -174,7 +147,6 @@ public class Presentation {
                         .orElse(Integer.MAX_VALUE)))
                         .map(sibling -> new HtmlAnchor(sibling))
                         .filter(link -> permissionService.isAllowedForRole(link.text() , request))
-                        .filter(link -> !shouldHideNavigationLink(link.text()))
                         .map(HtmlAnchor::intoMap)
                         .collect(Collectors.toList()) : List.of();
 

@@ -5,10 +5,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
-import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -50,20 +46,7 @@ public class InteractionsController {
     @GetMapping("/interactions")
     @RouteMapping(label = "Interactions", siblingOrder = 20)
     public String observeInteractions(HttpServletRequest request) {
-    
-    Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-    if (authentication instanceof OAuth2AuthenticationToken token
-            && token.getPrincipal() instanceof DefaultOAuth2User user) {
-
-        String authProvider = (String) user.getAttribute("authProvider");
-
-        if ("github".equalsIgnoreCase(authProvider)) {
-            return "redirect:/interactions/httpsfhir";
-        }
-    }
-
-    return "redirect:" +
-            permissionService.getDefaultRoute("/interactions", request);
+        return "redirect:" + permissionService.getDefaultRoute("/interactions", request);
     }
 
     @GetMapping("/interactions/httpsfhir")
@@ -117,19 +100,7 @@ public class InteractionsController {
     @GetMapping("/interactions/observe")
     @RouteMapping(label = "Performance Overview", title = "Performance Overview", siblingOrder = 90)
     public String osberve(final Model model, final HttpServletRequest request) {
-
-     Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-     if (authentication instanceof OAuth2AuthenticationToken token
-            && token.getPrincipal() instanceof DefaultOAuth2User user) {
-
-        String authProvider = (String) user.getAttribute("authProvider");
-
-        if ("github".equalsIgnoreCase(authProvider)) {
-        return "redirect:/interactions/observe/api-performance";        
-        }
-    }
-    return "redirect:" +
-            permissionService.getDefaultRoute("/interactions/observe", request);
+        return "redirect:" + permissionService.getDefaultRoute("/interactions/observe", request);
     }
 
     @GetMapping("/interactions/observe/api-performance")

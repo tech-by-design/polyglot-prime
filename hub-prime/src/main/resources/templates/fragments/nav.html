@@ -50,7 +50,7 @@
                             Help Desk Issues
                         </a>
                         <div class="relative ml-2" id="tenantDropdown"
-                           th:if="${session.isSuperRole != true and #authentication.principal.attributes['authProvider'] != 'github'}"> 
+                           th:if="${session.isSuperRole != true}">
 
                             <button
                                 class="inline-flex h-10 items-center justify-between rounded-md border border-gray-600 bg-gray-800 px-4 py-2 text-sm font-semibold text-gray-300 shadow-none transition hover:bg-gray-700 hover:text-white focus:outline-none dark:focus:ring-[#3b5998]/55"
@@ -206,15 +206,12 @@
                                 <a href="#" class="block px-4 py-2 text-sm text-gray-700" role="menuitem" tabindex="-1"
                                     id="user-menu-item-0">
                                     <span class="font-bold"
-                                        th:text="${#authentication.principal.attributes['authProvider'] == 'fusionauth'} ? ${#authentication.principal.attributes['name']} : ${#authentication.principal.attributes['login']}">
+                                        th:text="${#authentication.principal.attributes['name']}">
                                     </span>
                                 </a>
                                 <a href="#" class="block px-4 py-2 text-sm text-gray-700" role="menuitem" tabindex="-1"
                                     id="user-menu-item-1">
-                                    <span 
-                                    th:text="${#authentication.principal.attributes['authProvider'] == 'fusionauth' ? 
-                                        #strings.listJoin(#authentication.principal.attributes['role'], ', ') : 
-                                        'admin'}">
+                                    <span th:text="${#strings.listJoin(#authentication.principal.attributes['role'], ', ')}">
                                     </span>
                                 </a>                                
                                 <form action="/profile" method="get">
@@ -232,9 +229,7 @@
                                     id="user-menu-item-0">My Profile</a>
                                 <a href="#" class="block px-4 py-2 text-sm text-gray-700" role="menuitem" tabindex="-1"
                                     id="user-menu-item-1">Settings</a> -->
-                                <form
-                                    th:if="${session.configAccess == true  or #authentication.principal.attributes['authProvider'] == 'github'}"
-                                    action="/settings" method="get">
+                                <form th:if="${session.configAccess == true}" action="/settings" method="get">
                                     <button type="submit"
                                         class="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
                                         role="menuitem" tabindex="-1" id="user-menu-item-2">
@@ -242,8 +237,7 @@
                                     </button>
                                 </form>
                                 </form>
-                                <form th:if="${#authentication.principal.attributes['authProvider'] == 'fusionauth'}"
-                                    action="/logout" method="get">
+                                <form action="/logout" method="get">
                                     <button type="submit"
                                         class="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
                                         role="menuitem" tabindex="-1" id="user-menu-item-2">

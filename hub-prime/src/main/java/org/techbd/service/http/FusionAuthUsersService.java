@@ -132,7 +132,7 @@ public class FusionAuthUsersService {
         ? null
         : tenantNames.get(0);
 
-    LOG.info("oAuth2User attributes: {}", oAuth2User.getAttributes());
+    //LOG.info("oAuth2User attributes: {}", oAuth2User.getAttributes());
                 return new AuthorizedUser(userId, email, name, roles, tenantIds, tenantNames, activeTenant, isSuperRole);
    } 
  
@@ -158,7 +158,7 @@ public static String createAvatarUrl(DefaultOAuth2User oAuth2User) {
       try {
         String jsonAttributes = objectMapper.writerWithDefaultPrettyPrinter()
                 .writeValueAsString(oAuth2User.getAttributes());
-        LOG.info("oAuth2User attributes (JSON):\n{}", jsonAttributes);
+        //LOG.info("oAuth2User attributes (JSON):\n{}", jsonAttributes);
         // setRole(dsl, jsonAttributes);
         // //   Set role on reader (if enabled)
         //     if (secondaryDsl != null) {
