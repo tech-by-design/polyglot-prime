@@ -970,7 +970,6 @@ public class CsvOrchestrationEngine {
 
                 // Capture and handle output/error streams
                 final StringBuilder output = new StringBuilder();
-                final StringBuilder errorOutput = new StringBuilder();
 
                 try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
                     String line;
@@ -980,23 +979,16 @@ public class CsvOrchestrationEngine {
                     }
                 }
 
-                try (BufferedReader errorReader = new BufferedReader(new InputStreamReader(process.getErrorStream()))) {
-                    String line;
-                    while ((line = errorReader.readLine()) != null) {
-                        errorOutput.append(line).append("\n");
-                    }
-                }
-
                 final int exitCode = process.waitFor();
 
                 // Force destroy process immediately after waitFor
                 process.destroyForcibly();
 
                 if (exitCode != 0) {
-                    log.error("Python script execution failed. Exit code: {}, Error: {} for zipFileInteractionId : {}",
-                            exitCode, errorOutput.toString(), zipFileInteractionId);
+                    log.error("Python script execution failed. Exit code: {}, Output: {} for zipFileInteractionId : {}",
+                            exitCode, output.toString(), zipFileInteractionId);
                     throw new IOException("Python script execution failed with exit code " +
-                            exitCode + ": " + errorOutput.toString());
+                            exitCode + ": " + output.toString());
                 }
                 log.info("CsvService : validateCsvUsingPython END for zipFileInteractionId :{} " + zipFileInteractionId);
                 // Return parsed validation results
