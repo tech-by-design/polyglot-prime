@@ -2,44 +2,14 @@
   <id>b93c86f6-8ddf-4d53-8696-4a09d93bfaa7</id>
   <nextMetaDataId>3</nextMetaDataId>
   <name>TechBD HL7 Workflow</name>
-  <description>Version: 0.1.55
-Message storage mode changed as production
-Removed shared instance
-Implemented code template for common functions.</description>
-  <revision>44</revision>
+  <description>Version: 0.1.56
+prevent globalMap URL conflicts across workflow channels</description>
+  <revision>4</revision>
   <sourceConnector version="26.9.0">
     <metaDataId>0</metaDataId>
     <name>sourceConnector</name>
     <properties class="com.mirth.connect.connectors.http.HttpReceiverProperties" version="26.9.0">
       <pluginProperties>
-        <com.mirth.connect.plugins.ssl.SSLSettingsProperties version="26.9.0">
-  <sslEnabled>false</sslEnabled>
-          <mutualTlsEnabled>false</mutualTlsEnabled>
-          <mutualTlsMigrated>true</mutualTlsMigrated>
-          <clientCertValidationEnabled>false</clientCertValidationEnabled>
-          <clientCertOptionalEnabled>false</clientCertOptionalEnabled>
-          <serverCertValidationEnabled>true</serverCertValidationEnabled>
-          <verifyHostname>false</verifyHostname>
-          <keystorePath/>
-          <keystorePassword/>
-          <certAlias/>
-          <certPassword/>
-          <truststorePath/>
-          <truststorePassword/>
-          <tls13>true</tls13>
-          <tls12>true</tls12>
-          <tls11>true</tls11>
-          <keystoreType/>
-          <truststoreType/>
-          <keystoreSettingFromSystem>false</keystoreSettingFromSystem>
-          <keystoreUid/>
-          <myCertificateAlias/>
-          <truststoreSettingFromSystem>false</truststoreSettingFromSystem>
-          <truststoreUid/>
-          <softFailIfResponderUnavailable>false</softFailIfResponderUnavailable>
-          <pinnedLeafPins/>
-          <subjectSanFilterPatterns/>
-        </com.mirth.connect.plugins.ssl.SSLSettingsProperties>
         <com.mirth.connect.plugins.httpauth.NoneHttpAuthProperties version="26.9.0">
   <authType>NONE</authType>
         </com.mirth.connect.plugins.httpauth.NoneHttpAuthProperties>
@@ -391,7 +361,7 @@ var fhirBundleSubmissionApiUrl = LookupHelper.get(&quot;Config&quot;, &quot;MC_F
         missingEnvVars.push(&quot;Lookup Manager configuration for MC_FHIR_BUNDLE_SUBMISSION_API_URL returned empty value&quot;);
     } else {
         // 3️⃣ Store real value for later use
-        globalMap.put(&apos;fhirBundleSubmissionApiUrl&apos;, fhirBundleSubmissionApiUrl);
+        channelMap.put(&apos;fhirBundleSubmissionApiUrl&apos;, fhirBundleSubmissionApiUrl);
     }
 
 // If any env vars are missing, throw a single error
@@ -2436,36 +2406,7 @@ return value;
       <metaDataId>2</metaDataId>
       <name>dest_bundle</name>
       <properties class="com.mirth.connect.connectors.http.HttpDispatcherProperties" version="26.9.0">
-        <pluginProperties>
-          <com.mirth.connect.plugins.ssl.SSLSettingsProperties version="26.9.0">
-  <sslEnabled>false</sslEnabled>
-            <mutualTlsEnabled>false</mutualTlsEnabled>
-            <mutualTlsMigrated>true</mutualTlsMigrated>
-            <clientCertValidationEnabled>false</clientCertValidationEnabled>
-            <clientCertOptionalEnabled>false</clientCertOptionalEnabled>
-            <serverCertValidationEnabled>true</serverCertValidationEnabled>
-            <verifyHostname>false</verifyHostname>
-            <keystorePath/>
-            <keystorePassword/>
-            <certAlias/>
-            <certPassword/>
-            <truststorePath/>
-            <truststorePassword/>
-            <tls13>true</tls13>
-            <tls12>true</tls12>
-            <tls11>true</tls11>
-            <keystoreType/>
-            <truststoreType/>
-            <keystoreSettingFromSystem>false</keystoreSettingFromSystem>
-            <keystoreUid/>
-            <myCertificateAlias/>
-            <truststoreSettingFromSystem>false</truststoreSettingFromSystem>
-            <truststoreUid/>
-            <softFailIfResponderUnavailable>false</softFailIfResponderUnavailable>
-            <pinnedLeafPins/>
-            <subjectSanFilterPatterns/>
-          </com.mirth.connect.plugins.ssl.SSLSettingsProperties>
-        </pluginProperties>
+        <pluginProperties/>
         <destinationConnectorProperties version="26.9.0">
           <queueEnabled>false</queueEnabled>
           <sendFirst>false</sendFirst>
@@ -2808,6 +2749,27 @@ try {
 
 
 /********************************************
+    3️⃣ FETCH FHIR BUNDLE SUBMISSION API URL (Plain text)
+********************************************/
+try {
+    var fhirApiUrl = LookupHelper.get(&quot;Config&quot;, &quot;MC_FHIR_BUNDLE_SUBMISSION_API_URL&quot;);
+
+    fhirApiUrl = fhirApiUrl.trim(); 
+    if (!fhirApiUrl || fhirApiUrl.trim() === &quot;&quot;) {
+        throw &quot;Lookup Manager configuration for FHIR API URL returned an empty value.&quot;;
+    }
+
+    //channelMap.put(&quot;FHIR_API_URL&quot;, fhirApiUrl);
+    channelMap.put(&quot;fhirBundleSubmissionApiUrl&quot;, fhirApiUrl);
+
+} catch (e) {
+    logger.error(&quot;❌ Error fetching FHIR API URL: &quot; + e);
+    setErrorResponse(500, &quot;Failed to load FHIR API URL&quot;);
+    throw e;
+}
+
+
+/********************************************
     7️⃣ FETCH HUB UI URL (Plain text)
 ********************************************/
 // Retrieves the Hub UI URL used to populate the Access-Control-Allow-Origin header.
@@ -3010,25 +2972,6 @@ try {
     throw e; // Fail channel deployment
 }
 
-/********************************************
-    3️⃣ FETCH FHIR BUNDLE SUBMISSION API URL (Plain text)
-********************************************/
-try {
-    var fhirApiUrl = LookupHelper.get(&quot;Config&quot;, &quot;MC_FHIR_BUNDLE_SUBMISSION_API_URL&quot;);
-
-    fhirApiUrl = fhirApiUrl.trim(); 
-    if (!fhirApiUrl || fhirApiUrl.trim() === &quot;&quot;) {
-        throw &quot;Lookup Manager configuration for FHIR API URL returned an empty value.&quot;;
-    }
-
-    //channelMap.put(&quot;FHIR_API_URL&quot;, fhirApiUrl);
-    globalMap.put(&quot;fhirBundleSubmissionApiUrl&quot;, fhirApiUrl);
-
-} catch (e) {
-    logger.error(&quot;❌ Error fetching FHIR API URL: &quot; + e);
-    setErrorResponse(500, &quot;Failed to load FHIR API URL&quot;);
-    throw e;
-}
 
 /////////////
 /********************************************
@@ -3230,7 +3173,7 @@ return;</undeployScript>
     <metadata>
       <enabled>true</enabled>
       <lastModified>
-        <time>1795498349349</time>
+        <time>1797425157365</time>
         <timezone>Asia/Calcutta</timezone>
       </lastModified>
       <pruningSettings>
@@ -3238,12 +3181,12 @@ return;</undeployScript>
         <archiveEnabled>true</archiveEnabled>
         <pruneErroredMessages>false</pruneErroredMessages>
       </pruningSettings>
-      <userId>6</userId>
+      <userId>1</userId>
     </metadata>
     <channelTags>
       <channelTag>
-        <id>a5878920-b84b-4230-9827-847c631682c9</id>
-        <name>0_1_55</name>
+        <id>c70b38c0-6d74-4945-b183-43397fed8910</id>
+        <name>0_1_56</name>
         <channelIds>
           <string>b93c86f6-8ddf-4d53-8696-4a09d93bfaa7</string>
         </channelIds>
