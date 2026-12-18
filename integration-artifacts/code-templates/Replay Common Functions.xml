@@ -1,0 +1,768 @@
+<codeTemplateLibrary version="4.6.0">
+  <id>b5807b38-be1b-4a0b-8aaf-6abe12b5c30b</id>
+  <name>Replay Common Functions</name>
+  <revision>17</revision>
+  <description>version: 0.1.0</description>
+  <includeNewChannels>false</includeNewChannels>
+  <enabledChannelIds class="sorted-set">
+    <string>3ab2e65e-b5fd-448d-b879-e42bc1a00203</string>
+    <string>7cddd0b5-983c-4ba5-a062-473a81f70de9</string>
+    <string>b570b1ae-5e66-45c5-8d2b-2b260fc4201e</string>
+    <string>b93c86f6-8ddf-4d53-8696-4a09d93bfaa7</string>
+  </enabledChannelIds>
+  <disabledChannelIds class="sorted-set">
+    <string>439731b6-d490-42cc-a4f8-a15c50ee2fe9</string>
+    <string>a581aac5-930d-4a48-b2c3-d3b7e0aebb4f</string>
+    <string>fbdd7c10-ab02-4f4e-ae71-25084a4a0020</string>
+  </disabledChannelIds>
+  <codeTemplates>
+    <codeTemplate version="4.6.0">
+      <id>593e1c01-63e7-44ea-87e3-035dcb84890b</id>
+      <name>replay_getBundlesWithMissingNatures</name>
+      <revision>29</revision>
+      <contextSet>
+      <delegate class="sorted-set">
+        <contextType>SOURCE_RECEIVER</contextType>
+        <contextType>SOURCE_FILTER_TRANSFORMER</contextType>
+        <contextType>DESTINATION_FILTER_TRANSFORMER</contextType>
+        <contextType>DESTINATION_DISPATCHER</contextType>
+        <contextType>DESTINATION_RESPONSE_TRANSFORMER</contextType>
+      </delegate>
+    </contextSet>
+      <properties class="com.mirth.connect.model.codetemplates.BasicCodeTemplateProperties">
+        <type>FUNCTION</type>
+        <code>/**
+	Function to get the bundle IDs with any of the records (any nature) missing from the interactions table.
+
+	@param  {text} sourceType - Source type as &apos;FHIR&apos;, &apos;CCDA&apos;, &apos;HL7V2&apos;, or &apos;CSV&apos;
+    @param  {date} startDate  - Start Date
+    @param  {date} endDate    - End Date
+    @param  {text} tenantId   - Tenant Id - optional parameter
+    @param  {text} filter_source_type   - Source type to be filtered while taking the fhir related records - optional parameter (This is needed only when the Source type is &apos;FHIR&apos;).
+    @param  {text} interactionId   - Hub Interaction Id - optional parameter
+	@return {jsonb}           - Return json array of bundles with the details in the following json object format
+                                {
+                                &quot;uri&quot;: &quot;/Bundle&quot;,
+                                &quot;bundle_id&quot;: &quot;historical-AHCHRSNScreeningResponseExample-615&quot;,
+                                &quot;tenant_id&quot;: &quot;3af5ec3f-6823-49cf-ac4a-f709964f3cac&quot;,
+                                &quot;created_at&quot;: &quot;2026-10-08T16:30:09.280688+05:30&quot;,
+                                &quot;source_type&quot;: &quot;FHIR&quot;,
+                                &quot;tenant_name&quot;: &quot;Netspective-QA&quot;,
+                                &quot;missing_natures&quot;: [
+                                    &quot;techByDesignDisposition&quot;,
+                                    &quot;Forward HTTP Request&quot;,
+                                    &quot;Forwarded HTTP Response / Forwarded HTTP Response Error&quot;
+                                ],
+                                &quot;natures_present&quot;: [
+                                    &quot;Original FHIR Payload&quot;
+                                ],
+                                &quot;hub_interaction_id&quot;: &quot;01a11b2b-a9d7-71f8-acf2-6fc438108e64&quot;
+                                }
+*/
+
+function replay_getBundlesWithMissingNatures(sourceType, startDate, endDate, tenantId, filter_source_type, interactionId) {
+    var channelName = globalChannelMap.get(&apos;channelName&apos;);
+    var conn = null;
+    var stmt = null;
+    var rs = null;
+
+    try {
+        conn = globalChannelMap.get(&quot;DB_POOL&quot;).getConnection();
+        
+        var sql =
+            &quot;select techbd_udi_ingress.replay_get_bundles_with_missing_natures(&quot; +
+            &quot;?::text, ?::timestamptz, ?::timestamptz, ?::text, ?::text, ?::text&quot; +
+            &quot;) as result&quot;;
+
+        stmt = conn.prepareStatement(sql);
+
+        stmt.setString(1, String(sourceType));
+
+        if (startDate != null) stmt.setString(2, String(startDate));
+        else stmt.setNull(2, java.sql.Types.VARCHAR);
+
+        if (endDate != null) stmt.setString(3, String(endDate));
+        else stmt.setNull(3, java.sql.Types.VARCHAR);
+
+        if (tenantId != null) stmt.setString(4, String(tenantId));
+        else stmt.setNull(4, java.sql.Types.VARCHAR);
+
+        if (filter_source_type != null) stmt.setString(5, String(filter_source_type));
+        else stmt.setNull(5, java.sql.Types.VARCHAR);
+
+        if (interactionId != null) stmt.setString(6, String(interactionId));
+        else stmt.setNull(6, java.sql.Types.VARCHAR);
+
+        rs = stmt.executeQuery();
+
+        var resultJson = null;
+        if (rs.next()) {
+            resultJson = rs.getString(&quot;result&quot;);   // jsonb comes back as a JSON string
+        }
+
+        if (resultJson == null) {
+            return { bundle_count: 0, bundles: [] };
+        }
+
+        return JSON.parse(String(resultJson));     // JS object: { bundle_count, replay_master_id, bundles: [...] }
+
+    } catch (e) {
+        logger.error(&quot;Error executing function: &quot; + e);
+        throw e;
+    } finally {
+        if (rs != null) rs.close();
+        if (stmt != null) stmt.close();
+        if (conn != null) conn.close();
+    }
+}</code>
+      </properties>
+    </codeTemplate>
+    <codeTemplate version="4.6.0">
+      <id>4f5e2b08-a132-456e-b19d-5842444bbc84</id>
+      <name>replay_getMissingNatureFHIRRequestDetails</name>
+      <revision>17</revision>
+      <contextSet>
+      <delegate class="sorted-set">
+        <contextType>SOURCE_RECEIVER</contextType>
+        <contextType>SOURCE_FILTER_TRANSFORMER</contextType>
+        <contextType>DESTINATION_FILTER_TRANSFORMER</contextType>
+        <contextType>DESTINATION_DISPATCHER</contextType>
+        <contextType>DESTINATION_RESPONSE_TRANSFORMER</contextType>
+      </delegate>
+    </contextSet>
+      <properties class="com.mirth.connect.model.codetemplates.BasicCodeTemplateProperties">
+        <type>FUNCTION</type>
+        <code>/**
+	Function to get the details including the payload to be inserted from the sate_interaction_fhir_request table.
+
+	@param  {text}  interaction_id - hub_interaction_id to be searched for
+    @param  {text}  nature         - Nature to be inserted
+    @param  {text}  [source]       - Optional. Source to be searched (CCDA/HL7V2/CSV/FHIR). Defaults to &apos;FHIR&apos;.
+    @return {jsonb}                - Return the details of the nature inserted
+                                     {
+                                        &quot;uri&quot;: &quot;/Bundle&quot;,
+                                        &quot;tenant_id&quot;: &quot;3af5ec3f-6823-49cf-ac4a-f709964f3cac&quot;,
+                                        &quot;payload&quot;: &quot;{...}&quot;
+                                        &quot;source_type&quot;: &quot;FHIR&quot;,
+                                        &quot;hub_interaction_id&quot;: &quot;01a11b2b-a9d7-71f8-acf2-6fc438108e64&quot;,
+                                        &quot;source_hub_interaction_id&quot;: &quot;61a11b2b-a9d7-71f8-acf2-6fc438108e64&quot;,
+                                        &quot;group_hub_interaction_id&quot;: &quot;41a11b2b-a9d7-71f8-acf2-6fc438108e64&quot;,
+                                        &quot;disposition_action&quot;: &quot;accept&quot;
+                                     }
+*/
+function replay_getMissingNatureFHIRRequestDetails(interaction_id, nature, source) {
+    // optional parameter: default to FHIR when omitted, null or blank
+    source = (source == null || String(source).trim() === &quot;&quot;)
+        ? &quot;FHIR&quot;
+        : String(source).trim().toUpperCase();
+        
+    var channelName = globalChannelMap.get(&apos;channelName&apos;);
+    var conn = null;
+    var stmt = null;
+    var rs = null;
+
+    try {
+        conn = globalChannelMap.get(&quot;DB_POOL&quot;).getConnection();
+
+        var sql =
+            &quot;select techbd_udi_ingress.replay_get_missing_nature_fhir_request_details(&quot; +
+            &quot;?::text, ?::text, ?::text&quot; +
+            &quot;) as result&quot;;
+
+        stmt = conn.prepareStatement(sql);
+
+        stmt.setString(1, String(interaction_id));
+        stmt.setString(2, String(nature));
+        stmt.setString(3, String(source));
+        
+        rs = stmt.executeQuery();
+
+        var resultJson = null;
+        if (rs.next()) {
+            resultJson = rs.getString(&quot;result&quot;);
+        }
+
+        return (resultJson != null) ? JSON.parse(String(resultJson)) : null;
+
+    } catch (e) {
+        logger.error(&quot;Error executing function: &quot; + e);
+        throw e;
+    } finally {
+        if (rs != null) rs.close();
+        if (stmt != null) stmt.close();
+        if (conn != null) conn.close();
+    }
+}</code>
+      </properties>
+    </codeTemplate>
+    <codeTemplate version="4.6.0">
+      <id>894217cc-96fb-4953-b7ec-15f718bf1015</id>
+      <name>replay_restore_request_context</name>
+      <revision>1</revision>
+      <contextSet>
+      <delegate class="sorted-set">
+        <contextType>SOURCE_RECEIVER</contextType>
+        <contextType>SOURCE_FILTER_TRANSFORMER</contextType>
+        <contextType>DESTINATION_FILTER_TRANSFORMER</contextType>
+        <contextType>DESTINATION_DISPATCHER</contextType>
+        <contextType>DESTINATION_RESPONSE_TRANSFORMER</contextType>
+      </delegate>
+    </contextSet>
+      <properties class="com.mirth.connect.model.codetemplates.BasicCodeTemplateProperties">
+        <type>FUNCTION</type>
+        <code>/**
+	Store the header values to channel map veriables
+
+	@param {jsonb} bundle - Header values related to a bundle
+*/
+function replay_restore_request_context(bundle) {
+    var el = bundle.elaboration;
+    if (typeof el === &quot;string&quot;) {
+        try { el = JSON.parse(el); } catch (pe) { el = null; }
+    }
+    var h = (el != null &amp;&amp; el.headers != null) ? el.headers : {};
+
+    function setOrClear(key, value) {
+        if (value != null &amp;&amp; String(value).trim() !== &quot;&quot;) { channelMap.put(key, String(value).trim()); }
+        else { channelMap.remove(key); }   // never carry a value over from the previous bundle
+    }
+    setOrClear(&apos;patientCIN&apos;,       h.CIN);
+    setOrClear(&apos;organizationNPI&apos;,  h.NPI);
+    setOrClear(&apos;organizationTIN&apos;,  h.TIN);
+    setOrClear(&apos;facilityID&apos;,       h.FacilityID);
+    setOrClear(&apos;encounterType&apos;,    h.EncounterType);
+    setOrClear(&apos;OrganizationName&apos;, h.OrganizationName);
+    setOrClear(&apos;SeverityLevel&apos;,    h.ValidationSeverityLevel);
+    setOrClear(&apos;X-TechBD-Part2&apos;,   h.Part2);   setOrClear(&apos;XTechBDPart2&apos;,  h.Part2);
+    setOrClear(&apos;X-TechBD-OMH&apos;,     h.OMH);     setOrClear(&apos;XTechBDOMH&apos;,    h.OMH);
+    setOrClear(&apos;X-TechBD-OPWDD&apos;,   h.OPWDD);   setOrClear(&apos;XTechBDOPWDD&apos;,  h.OPWDD);
+    setOrClear(&apos;fileName&apos;,         h.file_name);
+
+    // keep the current value when the original request did not store one
+    if (h.BaseFHIRURL != null &amp;&amp; String(h.BaseFHIRURL).trim() !== &quot;&quot;) { channelMap.put(&apos;baseFhirUrl&apos;, String(h.BaseFHIRURL).trim()); }
+    if (h.userAgent   != null &amp;&amp; String(h.userAgent).trim()   !== &quot;&quot;) { channelMap.put(&apos;userAgent&apos;,  String(h.userAgent).trim()); }
+
+    channelMap.put(&apos;fileName&apos;, bundle.file_name == null ? &quot;&quot; : String(bundle.file_name));
+}</code>
+      </properties>
+    </codeTemplate>
+    <codeTemplate version="4.6.0">
+      <id>61e2ec71-ddef-4ac3-9b7c-87e9d65bb129</id>
+      <name>replay_saveMissingNatureMasterDetails</name>
+      <revision>9</revision>
+      <contextSet>
+      <delegate class="sorted-set">
+        <contextType>SOURCE_RECEIVER</contextType>
+        <contextType>SOURCE_FILTER_TRANSFORMER</contextType>
+        <contextType>DESTINATION_FILTER_TRANSFORMER</contextType>
+        <contextType>DESTINATION_DISPATCHER</contextType>
+        <contextType>DESTINATION_RESPONSE_TRANSFORMER</contextType>
+      </delegate>
+    </contextSet>
+      <properties class="com.mirth.connect.model.codetemplates.BasicCodeTemplateProperties">
+        <type>FUNCTION</type>
+        <code>/**
+    Saves the replay details of a bundle and stamps the replayed natures.
+
+    @param  {text}          replay_id        - Replay master id
+    @param  {object|string} bundle_details   - Bundle details to be saved
+    @param  {Array}         replayed_natures - Natures replayed successfully for this bundle
+    @return {text}                           - Return replay_id after saving
+*/
+function replay_saveMissingNatureMasterDetails(replay_id, bundle_details, replayed_natures) {
+    var channelName = globalChannelMap.get(&apos;channelName&apos;);
+    var detailsJson = (typeof bundle_details === &quot;string&quot;) ? bundle_details : JSON.stringify(bundle_details);
+    var replayedJson = JSON.stringify(replayed_natures || []);
+    var conn = null, stmt = null, rs = null;
+
+    try {
+        conn = globalChannelMap.get(&quot;DB_POOL&quot;).getConnection();
+
+        var sql = &quot;select techbd_udi_ingress.replay_save_missing_nature_details(&quot; +
+                  &quot;?::text, ?::jsonb, ?::jsonb) as result&quot;;
+
+        stmt = conn.prepareStatement(sql);
+        stmt.setString(1, String(replay_id));
+        stmt.setString(2, detailsJson);
+        stmt.setString(3, replayedJson);
+
+        rs = stmt.executeQuery();
+        var saved = null;
+        if (rs.next()) { saved = String(rs.getString(&quot;result&quot;)); }
+        return saved;
+
+    } catch (e) {
+        logger.error(&quot;Error executing function: &quot; + e);
+        throw e;
+    } finally {
+        if (rs != null) rs.close();
+        if (stmt != null) stmt.close();
+        if (conn != null) conn.close();
+    }
+}</code>
+      </properties>
+    </codeTemplate>
+    <codeTemplate version="4.6.0">
+      <id>5e254456-30b4-4e48-9f29-600bde5f018a</id>
+      <name>replay_saveNatureByCallingFHIRService</name>
+      <revision>8</revision>
+      <contextSet>
+      <delegate class="sorted-set">
+        <contextType>SOURCE_RECEIVER</contextType>
+        <contextType>SOURCE_FILTER_TRANSFORMER</contextType>
+        <contextType>DESTINATION_FILTER_TRANSFORMER</contextType>
+        <contextType>DESTINATION_DISPATCHER</contextType>
+        <contextType>DESTINATION_RESPONSE_TRANSFORMER</contextType>
+      </delegate>
+    </contextSet>
+      <properties class="com.mirth.connect.model.codetemplates.BasicCodeTemplateProperties">
+        <type>FUNCTION</type>
+        <code>/**
+    Calls the FHIR service endpoint /Bundle/$validate for an existing interaction, so that the
+    missing &apos;techByDesignDisposition&apos; nature (OperationOutcome) is generated and saved by the service.
+
+    @param  {Object} bundleDetails - Result of replay_getMissingNatureFHIRRequestDetails(interaction_id, &quot;techByDesignDisposition&quot;):
+                                     {
+                                       uri, tenant_id, tenant_name,
+                                       payload (Original FHIR Payload as a JS object or JSON string),
+                                       source_type, hub_interaction_id, source_hub_interaction_id,
+                                       group_hub_interaction_id, disposition_action
+                                     }
+                                     bundleDetails.tenant_name is sent in the X-TechBD-Tenant-ID header
+                                     (falls back to bundleDetails.tenant_id when empty).
+    @param  {text} nature          - Nature to be saved
+    @return {Boolean}              - true if the FHIR service returned an HTTP 2xx response, false on any failure
+                                     (missing input, empty config, non-2xx response or exception). Details are written to the log.
+*/
+function replay_saveNatureByCallingFHIRService(bundleDetails, nature) {
+    var mdClient = null;
+    var mdResp = null;
+
+    try {
+        if (bundleDetails == null || bundleDetails.payload == null) {
+            logger.error(&quot;bundleDetails or its payload is missing.&quot;);
+            return false;
+        }
+
+        var mdJavaBase = String(LookupHelper.get(&quot;Config&quot;, &quot;BL_FHIR_BUNDLE_VALIDATION_API_URL&quot;) || &quot;&quot;).trim().replace(/\/+$/, &quot;&quot;);
+        if (mdJavaBase === &quot;&quot;) {
+            logger.error(&quot;BL_FHIR_BUNDLE_VALIDATION_API_URL retrieved from Lookup Manager is empty.&quot;);
+            return false;
+        }
+
+        // values for the headers
+        var reqSource   = String(bundleDetails.source_type || &quot;FHIR&quot;);
+        var reqUri      = String(bundleDetails.uri || &quot;/Bundle&quot;);
+        var reqTenant   = String(bundleDetails.tenant_name || bundleDetails.tenant_id || &quot;&quot;).trim();
+        var reqInteract = String(bundleDetails.hub_interaction_id || &quot;&quot;);
+        var reqGroupId  = bundleDetails.group_hub_interaction_id;
+        var reqMasterId = bundleDetails.source_hub_interaction_id;
+
+        // body: the payload comes back as a JS object, so serialize it
+        var bodyJson = (typeof bundleDetails.payload === &quot;string&quot;)
+            ? bundleDetails.payload
+            : JSON.stringify(bundleDetails.payload);
+
+        var mdRC = org.apache.http.client.config.RequestConfig.custom()
+            .setConnectTimeout(5000).setSocketTimeout(300000).build();
+        mdClient = org.apache.http.impl.client.HttpClients.custom().setDefaultRequestConfig(mdRC).build();
+
+        // POST /Bundle/$validate?source=FHIR
+        var mdPost = new org.apache.http.client.methods.HttpPost(
+            mdJavaBase + &quot;/Bundle/$validate?source=&quot; + encodeURIComponent(reqSource));
+
+        // helper: set a header only when it has a value
+        var setHdr = function (name, value) {
+            if (value != null &amp;&amp; String(value).trim() !== &quot;&quot; &amp;&amp; String(value) !== &quot;null&quot;) {
+                mdPost.setHeader(name, String(value));
+            }
+        };
+
+        // ---- Set the headers ----
+        mdPost.setHeader(&quot;Accept&quot;, &quot;application/fhir+json&quot;);
+        mdPost.setHeader(&quot;Content-Type&quot;, &quot;application/fhir+json&quot;);
+        setHdr(&quot;User-Agent&quot;, &quot;TechBD-Missing-Nature-Replay&quot;);
+        setHdr(&quot;X-TechBD-Tenant-ID&quot;, reqTenant);
+        setHdr(&quot;X-TechBD-Interaction-ID&quot;, reqInteract);
+        setHdr(&quot;X-TechBD-Request-URI&quot;, reqUri);
+        setHdr(&quot;X-TechBD-Override-Request-URI&quot;, reqUri);
+        setHdr(&quot;X-TechBD-Validation-Severity-Level&quot;, &quot;error&quot;);
+        setHdr(&quot;X-TechBD-Source-Type&quot;, reqSource);
+        setHdr(&quot;X-TechBD-Elaboration&quot;, JSON.stringify({ replayed_nature: nature })); // sends: {&quot;replayed_nature&quot;:&quot;techByDesignDisposition&quot;}
+        setHdr(&quot;X-TechBD-HealthCheck&quot;, &quot;false&quot;);
+        setHdr(&quot;X-TechBD-Group-Interaction-ID&quot;, reqGroupId);
+        setHdr(&quot;X-TechBD-Master-Interaction-ID&quot;, reqMasterId);
+
+        // values the channel normally gets from its maps/configuration (skipped if not defined)
+        try { setHdr(&quot;X-SHIN-NY-IG-Version&quot;, $(&quot;igVersion&quot;)); } catch (ig) {}
+        try { setHdr(&quot;X-TechBD-Data-Ledger-Tracking&quot;, $(&quot;DATA_LEDGER_TRACKING&quot;)); } catch (ig) {}
+        try { setHdr(&quot;X-TechBD-Data-Ledger-diagnostics&quot;, $(&quot;DATA_LEDGER_DIAGNOSTICS&quot;)); } catch (ig) {}
+
+        // ---- Set the content ----
+        mdPost.setEntity(new org.apache.http.entity.StringEntity(
+            bodyJson,
+            org.apache.http.entity.ContentType.create(&quot;application/fhir+json&quot;, &quot;UTF-8&quot;)));
+
+        mdResp = mdClient.execute(mdPost);
+        var mdStatus = mdResp.getStatusLine().getStatusCode();
+        var mdBody = mdResp.getEntity() != null
+            ? String(org.apache.http.util.EntityUtils.toString(mdResp.getEntity(), &quot;UTF-8&quot;)) : &quot;&quot;;
+        var mdCtHeader = mdResp.getFirstHeader(&quot;Content-Type&quot;);
+        var mdCt = (mdCtHeader != null) ? String(mdCtHeader.getValue()) : &quot;application/fhir+json&quot;;
+
+        if (mdStatus &lt; 200 || mdStatus &gt;= 300) {
+            logger.error(&quot;FHIR service returned HTTP &quot; + mdStatus + &quot; for interaction &quot; + reqInteract);
+            return false;
+        }
+        return true;
+
+    } catch (mde) {
+        logger.error(&quot;Error calling /Bundle/$validate: &quot; + mde);
+        return false;
+    } finally {
+        try { if (mdResp != null) mdResp.close(); } catch (ig1) {}
+        try { if (mdClient != null) mdClient.close(); } catch (ig2) {}
+    }
+}</code>
+      </properties>
+    </codeTemplate>
+    <codeTemplate version="4.6.0">
+      <id>c348f7f6-a5a7-4537-9c78-fc6b41095950</id>
+      <name>replay_updateDataLakeSubmissionResponse</name>
+      <revision>8</revision>
+      <contextSet>
+      <delegate class="sorted-set">
+        <contextType>SOURCE_RECEIVER</contextType>
+        <contextType>SOURCE_FILTER_TRANSFORMER</contextType>
+        <contextType>DESTINATION_FILTER_TRANSFORMER</contextType>
+        <contextType>DESTINATION_DISPATCHER</contextType>
+        <contextType>DESTINATION_RESPONSE_TRANSFORMER</contextType>
+      </delegate>
+    </contextSet>
+      <properties class="com.mirth.connect.model.codetemplates.BasicCodeTemplateProperties">
+        <type>FUNCTION</type>
+        <code>/**
+	Function to get the details including the payload to be inserted from the sate_interaction_fhir_request table.
+
+	@param  {text}  interaction_id - hub_interaction_id to be searched for
+    @param  {text}  payload        - Payload (response from DataLake) to be saved
+    @param  {text}  status         - Status of DataLake submission as success or Failure
+    @return {boolean}              - Return true or false (true = updated, false = no existing response row)
+*/
+function replay_updateDataLakeSubmissionResponse(interaction_id, payload, status) {
+    var channelName = globalChannelMap.get(&apos;channelName&apos;);
+    var conn = null;
+    var stmt = null;
+    var rs = null;
+
+    try {
+        conn = globalChannelMap.get(&quot;DB_POOL&quot;).getConnection();
+
+        var sql =
+            &quot;select techbd_udi_ingress.replay_update_DataLake_submission_response(&quot; +
+            &quot;?::text, ?::jsonb, ?::text&quot; +
+            &quot;) as result&quot;;
+
+        stmt = conn.prepareStatement(sql);
+
+        stmt.setString(1, String(interaction_id));
+        stmt.setObject(2, toJsonb(payload), java.sql.Types.OTHER);	
+        stmt.setString(3, String(status));
+        
+        rs = stmt.executeQuery();
+
+        var resultJson = null;
+        if (rs.next()) {
+            logger.info(&quot;rs.result : &quot; + rs.getString(&quot;result&quot;));
+            resultJson = rs.getString(&quot;result&quot;);
+        }
+        return resultJson;
+
+    } catch (e) {
+        logger.error(&quot;Error executing function: &quot; + e);
+        throw e;
+    } finally {
+        if (rs != null) rs.close();
+        if (stmt != null) stmt.close();
+        if (conn != null) conn.close();
+    }
+}</code>
+      </properties>
+    </codeTemplate>
+    <codeTemplate version="4.6.0">
+      <id>3cfd9eec-972f-4535-a081-d42f51195941</id>
+      <name>resolveProcessingAgent</name>
+      <revision>1</revision>
+      <contextSet>
+      <delegate class="sorted-set">
+        <contextType>SOURCE_RECEIVER</contextType>
+        <contextType>SOURCE_FILTER_TRANSFORMER</contextType>
+        <contextType>DESTINATION_FILTER_TRANSFORMER</contextType>
+        <contextType>DESTINATION_DISPATCHER</contextType>
+        <contextType>DESTINATION_RESPONSE_TRANSFORMER</contextType>
+      </delegate>
+    </contextSet>
+      <properties class="com.mirth.connect.model.codetemplates.BasicCodeTemplateProperties">
+        <type>FUNCTION</type>
+        <code>/**
+	Modify the description here. Modify the function name and parameters as needed. One function per
+	template is recommended; create a new code template for each new function.
+
+	@param {String} arg1 - arg1 description
+	@return {String} return description
+*/
+function resolveProcessingAgent(tenantId) {
+
+    var featureEnabled =
+        String(
+            globalMap.get(
+                &quot;ORG_TECHBD_PROCESSING_AGENT_FEATURE_ENABLED&quot;
+            )
+        );
+
+    var tenantIds =
+        String(
+            globalMap.get(
+                &quot;ORG_TECHBD_PROCESSING_AGENT_TENANT_IDS&quot;
+            )
+        );
+
+    var value =
+        String(
+            globalMap.get(
+                &quot;ORG_TECHBD_PROCESSING_AGENT_VALUE&quot;
+            )
+        );
+
+    tenantId = String(tenantId);
+
+    if (
+        !tenantId
+        || featureEnabled !== &quot;true&quot;
+    ) {
+
+        return tenantId;
+    }
+
+    var incomingTenant =
+        tenantId.trim().toLowerCase();
+
+    var tenantList =
+        tenantIds.split(&quot;,&quot;);
+
+    for (var i = 0; i &lt; tenantList.length; i++) {
+
+        var configTenant =
+            String(tenantList[i])
+                .trim()
+                .toLowerCase();
+
+        if (configTenant === incomingTenant) {
+
+            return value;
+        }
+    }
+
+    return tenantId;
+}</code>
+      </properties>
+    </codeTemplate>
+    <codeTemplate version="4.6.0">
+      <id>8f8bbade-7cb3-4c2b-a8af-69dd95cf8d89</id>
+      <name>sendToDataLake</name>
+      <revision>2</revision>
+      <contextSet>
+      <delegate class="sorted-set">
+        <contextType>SOURCE_RECEIVER</contextType>
+        <contextType>SOURCE_FILTER_TRANSFORMER</contextType>
+        <contextType>DESTINATION_FILTER_TRANSFORMER</contextType>
+        <contextType>DESTINATION_DISPATCHER</contextType>
+        <contextType>DESTINATION_RESPONSE_TRANSFORMER</contextType>
+      </delegate>
+    </contextSet>
+      <properties class="com.mirth.connect.model.codetemplates.BasicCodeTemplateProperties">
+        <type>FUNCTION</type>
+        <code>/**
+	Modify the description here. Modify the function name and parameters as needed. One function per
+	template is recommended; create a new code template for each new function.
+
+	@param  {jsonb} payload  - FHIR Bundle to be send to Data Lake
+    @param  {text}  tenantId - Tenant ID for the Bundle
+	@return {jsonb} return json object with statusCode, statusText and responseBody
+*/
+function sendToDataLake(payload, tenantId) {
+    var DefaultHttpClient = Packages.org.apache.http.impl.client.DefaultHttpClient;
+    var HttpPost = Packages.org.apache.http.client.methods.HttpPost;
+    var StringEntity = Packages.org.apache.http.entity.StringEntity;
+    var EntityUtils = Packages.org.apache.http.util.EntityUtils;
+    
+    var datalakeApiUrl =
+        channelMap.get(&quot;DATALAKE_API_URL&quot;);
+
+    if (!datalakeApiUrl) {
+
+        datalakeApiUrl =
+            globalMap.get(&quot;datalakeApiUrl&quot;);
+    }
+
+    var apiKey =
+        channelMap.get(&quot;DATA_LAKE_API_KEY&quot;);
+
+    if (!apiKey) {
+
+        apiKey =
+            globalMap.get(&quot;DATA_LAKE_API_KEY&quot;);
+    }
+
+    if (!datalakeApiUrl) {
+        throw &quot;DATALAKE_API_URL missing&quot;;
+    }
+
+    if (!tenantId) {
+        throw &quot;Tenant ID missing&quot;;
+    }
+
+    if (!apiKey) {
+        throw &quot;DATA_LAKE_API_KEY missing&quot;;
+    }
+
+    // =====================================================
+    // PROCESSING AGENT
+    // =====================================================
+
+    var processingAgent =
+        resolveProcessingAgent(tenantId);
+
+    var finalUrl =
+        datalakeApiUrl
+        + &quot;?processingAgent=&quot;
+        + processingAgent;
+
+    logger.info(
+        &quot;Calling DataLake URL: &quot;
+        + finalUrl
+    );
+
+    // =====================================================
+    // HTTP CLIENT
+    // =====================================================
+
+    var client =
+        new DefaultHttpClient();
+
+    var post =
+        new HttpPost(finalUrl);
+
+    // =====================================================
+    // HEADERS
+    // =====================================================
+
+    post.setHeader(
+        &quot;X-TechBD-Tenant-ID&quot;,
+        tenantId
+    );
+
+    post.setHeader(
+        &quot;Content-Type&quot;,
+        &quot;application/fhir+json&quot;
+    );
+
+    post.setHeader(
+        &quot;x-api-key&quot;,
+        apiKey
+    );
+
+    // =====================================================
+    // PAYLOAD
+    // =====================================================
+
+    post.setEntity(
+        new StringEntity(
+            payload,
+            &quot;UTF-8&quot;
+        )
+    );
+
+    var statusCode = 500;
+    var responseBody = &quot;&quot;;
+    var statusText = &quot;&quot;;
+
+    try {
+
+        var response =
+            client.execute(post);
+
+        var statusLine =
+            response.getStatusLine();
+
+        statusCode =
+            statusLine.getStatusCode();
+
+        statusText =
+            statusLine.getReasonPhrase();
+
+        if (
+            response.getEntity() != null
+        ) {
+
+            responseBody =
+                EntityUtils.toString(
+                    response.getEntity(),
+                    &quot;UTF-8&quot;
+                );
+        }
+
+    } catch (e) {
+
+        logger.error(
+            &quot;DataLake Call Failed: &quot;
+            + e
+        );
+
+        var errMsg = &quot;&quot;;
+
+        if (e.javaException) {
+
+            errMsg =
+                e.javaException.getMessage();
+
+        } else if (e.message) {
+
+            errMsg =
+                e.message;
+
+        } else {
+
+            errMsg =
+                String(e);
+        }
+
+        if (
+            e.javaException
+            &amp;&amp; e.javaException instanceof
+            java.net.UnknownHostException
+        ) {
+
+            var host =
+                String(datalakeApiUrl)
+                .replace(/^https?:\/\//, &apos;&apos;)
+                .split(&quot;/&quot;)[0];
+
+            errMsg =
+                &quot;Failed to resolve &apos;&quot;
+                + host + &quot;&apos;&quot;;
+        }
+
+        throw errMsg;
+    }
+
+    return {
+        statusCode: statusCode,
+        statusText: statusText,
+        responseBody: responseBody
+    };
+}</code>
+      </properties>
+    </codeTemplate>
+  </codeTemplates>
+</codeTemplateLibrary>
