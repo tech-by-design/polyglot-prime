@@ -2,11 +2,9 @@
   <id>3ab2e65e-b5fd-448d-b879-e42bc1a00203</id>
   <nextMetaDataId>5</nextMetaDataId>
   <name>FhirBundleSubmission</name>
-  <description>Version 0.8.50
-Message storage mode changed as production
-Removed shared instance
-Implemented code template for common functions.</description>
-  <revision>73</revision>
+  <description>Version 0.8.51
+Implemented replay of FHIR Bundles to insert the missing natures.</description>
+  <revision>93</revision>
   <sourceConnector version="26.9.0">
     <metaDataId>0</metaDataId>
     <name>sourceConnector</name>
@@ -264,20 +262,169 @@ try {
 ********************************************/</script>
         </com.mirth.connect.plugins.javascriptstep.JavaScriptStep>
         <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.9.0">
-          <name>FHIR Validation</name>
+          <name>Replay Validation</name>
           <sequenceNumber>1</sequenceNumber>
           <enabled>true</enabled>
           <script>// Use logger.info with a single string (no channelMap arg)
-var requestedPath = channelMap.get(&apos;requestedPath&apos;);
+// Process this only for replay end points.
+
+var isReplay = channelMap.get(&apos;isReplay&apos;) === true ||
+               String(channelMap.get(&apos;isReplay&apos;)) === &apos;true&apos;;
+
+if (isReplay) {
+    var channelName = globalChannelMap.get(&apos;channelName&apos;);
+    //logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][Replay Validation]: Request URL: &quot; + channelMap.get(&quot;requestedPath&quot;));
+
+    // =====================================================
+    // Header Extraction
+    // =====================================================
+
+    var source = $(&apos;parameters&apos;).getParameter(&apos;source&apos;);
+    if (source == null || String(source).trim() === &apos;&apos;) { source = &apos;FHIR&apos;};
+    channelMap.put(&quot;source&quot;, source);
+
+    var filter_source_type = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Source-Type&apos;);
+    if (filter_source_type == null || String(filter_source_type).trim() === &apos;&apos;) { filter_source_type = &apos;FHIR&apos;};
+    channelMap.put(&quot;filter_source_type&quot;, filter_source_type);
+
+    var startDate = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-StartDate&apos;);
+    var endDate = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-EndDate&apos;);
+    var tenantId = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Tenant-ID&apos;);
+
+    var replayHeader = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Replay-ID&apos;);
+    channelMap.put(&apos;replayID&apos;, replayHeader == null ? &quot;&quot; : String(replayHeader).trim());
+
+    // =====================================================
+    // Required Header Validation
+    // =====================================================
+
+    if (startDate == null || startDate.trim() == &quot;&quot;) {
+
+        var errorMessage = &quot;Missing required header: X-TechBD-StartDate&quot;;
+        logger.info(&quot;[CHANNEL: &quot; + channelName + &quot;][Replay Validation] &quot; + errorMessage);
+        setErrorResponse(400, errorMessage);
+        throw errorMessage;
+    }
+
+    if (endDate == null || endDate.trim() == &quot;&quot;) {
+
+        var errorMessage = &quot;Missing required header: X-TechBD-EndDate&quot;;
+        logger.info(&quot;[CHANNEL: &quot; + channelName + &quot;][Replay Validation] &quot; + errorMessage);
+        setErrorResponse(400, errorMessage);
+        throw errorMessage;
+    }
+
+    // =====================================================
+    // Date Parsing Validation
+    // Mirrors parseFlexibleDate()
+    // =====================================================
+
+    function parseDate(dateStr, isStart) {
+
+        var OffsetDateTime = Packages.java.time.OffsetDateTime;
+        var LocalDate = Packages.java.time.LocalDate;
+        var ZoneOffset = Packages.java.time.ZoneOffset;
+
+        try {
+
+            // ISO datetime
+            if (dateStr.indexOf(&quot;T&quot;) &gt; -1) {
+                return OffsetDateTime.parse(dateStr);
+            }
+
+            // yyyy-MM-dd
+            var localDate = LocalDate.parse(dateStr);
+
+            if (isStart) {
+                return localDate.atStartOfDay().atOffset(ZoneOffset.UTC);
+            } else {
+                return localDate.atTime(23, 59, 59).atOffset(ZoneOffset.UTC);
+            }
+
+        } catch (e) {
+
+            throw &quot;Invalid date-time format. Expected one of: yyyy-MM-dd or yyyy-MM-dd&apos;T&apos;HH:mm:ss.SSSXXX&quot;;
+        }
+    }
+
+    var parsedStartDate;
+    var parsedEndDate;
+
+    try {
+
+        parsedStartDate = parseDate(startDate, true);
+        parsedEndDate = parseDate(endDate, false);
+
+    } catch (e) {
+
+        var errorMessage = String(e);
+        logger.info(&quot;[CHANNEL: &quot; + channelName + &quot;][Replay Validation] &quot; + errorMessage);
+        setErrorResponse(400, errorMessage);
+        throw errorMessage;
+    }
+
+    // =====================================================
+    // Date Range Validation
+    // Mirrors:
+    // if (endDate.isBefore(startDate))
+    // =====================================================
+
+    if (parsedEndDate.isBefore(parsedStartDate)) {
+
+        var errorMessage = &quot;endDate cannot be before startDate&quot;;
+        logger.info(&quot;[CHANNEL: &quot; + channelName + &quot;][Replay Validation] &quot; + errorMessage);
+        setErrorResponse(400, errorMessage);
+        throw errorMessage;
+    }
+
+    // =====================================================
+    // Store Values
+    // =====================================================
+
+    channelMap.put(&apos;startDate&apos;, startDate);
+    channelMap.put(&apos;endDate&apos;, endDate);
+    channelMap.put(&apos;tenantId&apos;, tenantId);
+
+    var userAgent = channelMap.get(&apos;userAgent&apos;);
+
+    channelMap.put(&apos;userAgent&apos;, userAgent);
+
+    //channelMap.put(&quot;endpoint&quot;, &quot;submission&quot;);
+    channelMap.put(&quot;endpoint&quot;, &quot;replay&quot;);
+
+    return; // This will return from the Source Transformer. So will not execute the FHIR Validation Transformer.
+}</script>
+        </com.mirth.connect.plugins.javascriptstep.JavaScriptStep>
+        <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.9.0">
+          <name>FHIR Validation</name>
+          <sequenceNumber>2</sequenceNumber>
+          <enabled>true</enabled>
+          <script>// Use logger.info with a single string (no channelMap arg)
+//var requestedPath = channelMap.get(&apos;requestedPath&apos;);
+var requestedPath = String(channelMap.get(&apos;requestedPath&apos;) || &apos;&apos;);
 channelMap.put(&quot;requestUri&quot;, requestedPath);
 
+var isReplay = channelMap.get(&apos;isReplay&apos;) === true ||
+               String(channelMap.get(&apos;isReplay&apos;)) === &apos;true&apos;;
+if (
+    isReplay ||
+    /^\/replay\/(fhir|ccda|hl7|csv)\/?$/i.test(requestedPath)
+) {
+    logger.info(
+        &quot;Replay endpoint detected. Skipping normal FHIR validation. Path: &quot;
+        + requestedPath
+    );
 
+    return;
+}
+
+// &quot;/&quot; is the health check, replay endpoints are handled by the &apos;Replay Validation&apos; step
 if (
     requestedPath == &quot;/&quot; 
 ) {
     return;
 }
-logger.info(&quot;requestedPath&quot;+requestedPath);
+logger.info(&quot;requestedPath from FHIR Validation : &quot; + requestedPath);
 
 ///////////////////////////
 //call the Java service (GET) and keep its status / body / content-type as-is
@@ -456,8 +603,7 @@ channelMap.put(&apos;masterInteractionId&apos;, masterInteractionId);
 var tenantId = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Tenant-ID&apos;);
 channelMap.put(&apos;tenantId&apos;, tenantId);
 
-&#xd;
-var userAgent = channelMap.get(&apos;userAgent&apos;);&#xd;
+var userAgent = channelMap.get(&apos;userAgent&apos;);
 channelMap.put(&apos;userAgent&apos;, userAgent);
 
 
@@ -614,9 +760,11 @@ if (contextPath === &apos;/metadata&apos; || contextPath === &apos;/metadata/&ap
 }
 
 /* =====================================
-   5️ BUNDLE
+   5️ BUNDLE or REPLAY
 ===================================== */
-if (contextPath === &apos;/Bundle/&apos; || contextPath === &apos;/Bundle&apos;) {
+if (contextPath === &apos;/Bundle/&apos; || contextPath === &apos;/Bundle&apos; ||
+    /^\/replay\/(fhir|ccda|hl7|csv)\/?$/i.test(contextPath)   // replay end points - /replay/fhir, /replay/ccda, /replay/csv, /replay/hl7
+    ) {
 
     if (httpMethod === &apos;POST&apos; || httpMethod === &apos;OPTIONS&apos;) {
         return true;
@@ -624,8 +772,6 @@ if (contextPath === &apos;/Bundle/&apos; || contextPath === &apos;/Bundle&apos;)
 
     return methodNotAllowed();
 }
-
-
 
 /* =====================================
    ❌ INVALID PATH → 404
@@ -928,7 +1074,15 @@ function notFound() {
             <sequenceNumber>0</sequenceNumber>
             <enabled>true</enabled>
             <script>var path = String(channelMap.get(&quot;requestedPath&quot;)).replace(/\/$/, &quot;&quot;);
-return path != &quot;/tenants&quot;  &amp;&amp; path != &quot;/metadata&quot; &amp;&amp; path != &quot;/Bundles/status/operation-outcome&quot; &amp;&amp; path != &quot;/Bundles/status/nyec-submission-failed&quot; &amp;&amp; !/^\/Bundle\/(?:status|\$status|%24status)\/[^\/]+\/?$/i.test(path);</script>
+//return path != &quot;/tenants&quot;  &amp;&amp; path != &quot;/metadata&quot; &amp;&amp; path != &quot;/Bundles/status/operation-outcome&quot; &amp;&amp; path != &quot;/Bundles/status/nyec-submission-failed&quot; &amp;&amp; !/^\/Bundle\/(?:status|\$status|%24status)\/[^\/]+\/?$/i.test(path);
+return (
+    path != &quot;/tenants&quot; &amp;&amp;
+    path != &quot;/metadata&quot; &amp;&amp;
+    path != &quot;/Bundles/status/operation-outcome&quot; &amp;&amp;
+    path != &quot;/Bundles/status/nyec-submission-failed&quot; &amp;&amp;
+    !/^\/Bundle\/(?:status|\$status|%24status)\/[^\/]+\/?$/i.test(path) &amp;&amp;
+    !/^\/replay\/(fhir|ccda|hl7|csv)$/i.test(path)
+);</script>
           </com.mirth.connect.plugins.javascriptrule.JavaScriptRule>
         </elements>
       </filter>
@@ -1183,9 +1337,6 @@ logger.info(&quot;DESTINATION STARTS ###&quot;);
 var Instant = Packages.java.time.Instant;&#xd;
 var Duration = Packages.java.time.Duration;
 
-
-
-
 var source = channelMap.get(&quot;source&quot;);
 var interactionId = channelMap.get(&quot;interactionId&quot;);
 var validationSeverityLevel = channelMap.get(&quot;validationSeverityLevel&quot;);
@@ -1195,7 +1346,7 @@ var tenantId = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Tenant-ID&apos;);
 var actionDiscard = &quot;&quot;;
 channelMap.put(&apos;isActionDiscard&apos;, &quot;discard&quot;);
 
-var requestUri = channelMap.get(&quot;requestUri&quot;);&#xd;
+var requestUri = channelMap.get(&quot;requestUri&quot;);
 
 // dest_datalake: read historical replay flags and apply their defaults
 // Determine whether the current Bundle is a historical replay request.
@@ -1279,7 +1430,7 @@ function extractIssueAndDisposition(operationOutcomePayload, validationSeverityL
 
 
  
-   logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:  Severity level (sev): &quot; + sev);&#xd;
+   logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:  Severity level (sev): &quot; + sev);
 	//logger.info(&quot;[TECHBD extractIssueAndDisposition] Allowed severities: &quot; + iterableToArrayStr(allowedSeverities));
     var allowedSeverities;
     switch (sev) {
@@ -1595,10 +1746,10 @@ try {
 
 
 try{
-var bundleJson = JSON.parse(rawFhir);&#xd;
-// Extract bundle id &#xd;
-var bundleId = bundleJson.id ;&#xd;
-var dataId = interactionId;&#xd;
+var bundleJson = JSON.parse(rawFhir);
+// Extract bundle id 
+var bundleId = bundleJson.id ;
+var dataId = interactionId;
 
 	if (bundleId != null &amp;&amp; bundleId.toString().trim().length &gt; 0) {
 		 dataId = bundleId;
@@ -1622,7 +1773,7 @@ if (extractedPayload) {
 		if (isActionDiscard(JSON.stringify(updatedPayload))) {
 			channelMap.put(&apos;finalResponse&apos;, JSON.stringify(updatedPayload));
 			channelMap.put(&apos;isActionDiscard&apos;, &quot;discard&quot;);
-			actionDiscard = &quot;discard&quot;;&#xd;
+			actionDiscard = &quot;discard&quot;;
 		    //return;
 		}
 		
@@ -1647,33 +1798,33 @@ if (extractedPayload) {
 
 		logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: DATA LEDGER STARTS&quot;);
 		
-		var currentTimestampBegin = new Date().toISOString().replace(/\.(\d{3})Z$/, function(match, millis) {&#xd;
-	    // Add 3 more random digits to simulate microseconds&#xd;
-	    var micros = millis + (Math.floor(Math.random() * 1000)).toString().padStart(3, &apos;0&apos;);&#xd;
-	    return &apos;.&apos; + micros + &apos;Z&apos;;&#xd;
+		var currentTimestampBegin = new Date().toISOString().replace(/\.(\d{3})Z$/, function(match, millis) {
+	    // Add 3 more random digits to simulate microseconds
+	    var micros = millis + (Math.floor(Math.random() * 1000)).toString().padStart(3, &apos;0&apos;);
+	    return &apos;.&apos; + micros + &apos;Z&apos;;
 	   });
 		//save Datakledger starts
-	var payloadDataLedger = JSON.stringify({&#xd;
-	        executedAt: currentTimestampBegin,&#xd;
-	        actor: &quot;TechBD&quot;,&#xd;
-	        action: &quot;sent&quot;, &#xd;
-	        destination: &quot;NYeC&quot;,&#xd;
-	        dataId: dataId,&#xd;
-	        payloadType: &quot;hrsnBundle&quot;&#xd;
+	var payloadDataLedger = JSON.stringify({
+	        executedAt: currentTimestampBegin,
+	        actor: &quot;TechBD&quot;,
+	        action: &quot;sent&quot;, 
+	        destination: &quot;NYeC&quot;,
+	        dataId: dataId,
+	        payloadType: &quot;hrsnBundle&quot;
 	    });
 	    	    
 		var trackingEnabled = channelMap.get(&quot;DATA_LEDGER_TRACKING&quot;);
-		&#xd;
-		if (trackingEnabled != null &amp;&amp; trackingEnabled.toLowerCase() == &quot;true&quot; &amp;&amp; !(isHistoricalFlag &amp;&amp; dataLedgerParamFlag === &apos;false&apos;)) { // (historical dataLedger=false skips ledger) &#xd;
-		    logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:data ledger api call -BEGIN received&quot;);&#xd;
-		    try {&#xd;
-		        sendDataLedgerSync(payloadDataLedger,interactionId);&#xd;
-		    } catch (e) {&#xd;
-		        logger.error(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:Error occurred while sending data to Data Ledger: &quot; + e.message);&#xd;
-		    }&#xd;
-		    logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:data ledger api call -END received&quot;);&#xd;
-		} else {&#xd;
-		    logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:DATA_LEDGER_TRACKING is not true; skipping Data Ledger sync.&quot;);&#xd;
+		
+		if (trackingEnabled != null &amp;&amp; trackingEnabled.toLowerCase() == &quot;true&quot; &amp;&amp; !(isHistoricalFlag &amp;&amp; dataLedgerParamFlag === &apos;false&apos;)) { // (historical dataLedger=false skips ledger) 
+		    logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:data ledger api call -BEGIN received&quot;);
+		    try {
+		        sendDataLedgerSync(payloadDataLedger,interactionId);
+		    } catch (e) {
+		        logger.error(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:Error occurred while sending data to Data Ledger: &quot; + e.message);
+		    }
+		    logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:data ledger api call -END received&quot;);
+		} else {
+		    logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:DATA_LEDGER_TRACKING is not true; skipping Data Ledger sync.&quot;);
 		}
 		logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: DATA LEDGER ENDS&quot;);
 		//save Datakledger ends
@@ -1681,39 +1832,39 @@ if (extractedPayload) {
 		
 		// Save to DB starts
 		var operation = &quot;saveForwardFHIRPayload&quot;;
-		&#xd;
-		try{&#xd;
+		
+		try{
 			logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: REGISTER State Forward : BEGIN for inteaction id  : &quot;+interactionId + &quot; tenant id : &quot; + tenantId);
 			var start = Instant.now();  
-			&#xd;
-		     var operation = &quot;saveForwardFHIRPayload&quot;;&#xd;
-		     var result = saveFHIRPayload(&#xd;
-			   interactionId,&#xd;
-			   tenantId,&#xd;
-			   requestUri , //sourceMap.get(&apos;contextPath&apos;),&#xd;
-			   JSON.stringify(updatedPayload),&#xd;
+			
+		     var operation = &quot;saveForwardFHIRPayload&quot;;
+		     var result = saveFHIRPayload(
+			   interactionId,
+			   tenantId,
+			   requestUri , //sourceMap.get(&apos;contextPath&apos;),
+			   JSON.stringify(updatedPayload),
 			   operation,source,
 			   isHistoricalFlag,
 			   channelMap.get(&quot;groupInteractionId&quot;),
-			   channelMap.get(&quot;masterInteractionId&quot;)&#xd;
+			   channelMap.get(&quot;masterInteractionId&quot;)
 			);
 			var end = Instant.now();
-			var elapsedMillis = Duration.between(start, end).toMillis();&#xd;
-			logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:REGISTER State Forward : END for interaction id: &quot;+interactionId + &quot; tenant id: &quot; + tenantId + &quot;. Time taken: &quot;+ elapsedMillis);&#xd;
+			var elapsedMillis = Duration.between(start, end).toMillis();
+			logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:REGISTER State Forward : END for interaction id: &quot;+interactionId + &quot; tenant id: &quot; + tenantId + &quot;. Time taken: &quot;+ elapsedMillis);
 		} catch (e) {
-			LOG.error(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:ERROR:: REGISTER State Forward CALL for interaction id : &quot;+interactionId + &quot; tenant id : &quot; + tenantId );&#xd;
-			var errorMsg;&#xd;
-	            if (e instanceof JavaException) {&#xd;
-	                errorMsg = &quot;ERROR:: REGISTER State Forward CALL for interaction id : &quot;+interactionId + &quot; tenant id : &quot; + tenantId + &quot; :  &quot; + e.toString();&#xd;
-	                throw errorMessage;&#xd;
-	            } else {&#xd;
-	                errorMsg = &quot;Unexpected error during saving: &quot; + e.message;&#xd;
-	                throw errorMessage;&#xd;
-	            }&#xd;
-		}&#xd;
-&#xd;
+			LOG.error(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:ERROR:: REGISTER State Forward CALL for interaction id : &quot;+interactionId + &quot; tenant id : &quot; + tenantId );
+			var errorMsg;
+	            if (e instanceof JavaException) {
+	                errorMsg = &quot;ERROR:: REGISTER State Forward CALL for interaction id : &quot;+interactionId + &quot; tenant id : &quot; + tenantId + &quot; :  &quot; + e.toString();
+	                throw errorMessage;
+	            } else {
+	                errorMsg = &quot;Unexpected error during saving: &quot; + e.message;
+	                throw errorMessage;
+	            }
+		}
+
 		/// Save to DB ends
-&#xd;
+
 
             
             
@@ -1764,50 +1915,50 @@ logger.info(&quot;DESTINATION ENDS ###&quot;);
 // ---------------------- END block ----------------------
 
 /*
-function iterableToArrayStr(col) {&#xd;
-    if (col == null) return &quot;&quot;;&#xd;
-    try {&#xd;
-        // plain JS array&#xd;
-        if (Array.isArray(col)) return col.join(&quot;, &quot;);&#xd;
-        // JS Set&#xd;
-        if (typeof col.values === &apos;function&apos;) {&#xd;
-            var a = [];&#xd;
-            var it = col.values();&#xd;
-            // iterator may be an object with next() or a simple iterable&#xd;
-            try {&#xd;
-                var next;&#xd;
-                while (!(next = it.next()).done) {&#xd;
-                    a.push(next.value);&#xd;
-                }&#xd;
-                return a.join(&quot;, &quot;);&#xd;
-            } catch(e) {&#xd;
-                // fallback for older engines: use forEach if present&#xd;
-                if (typeof col.forEach === &apos;function&apos;) {&#xd;
-                    col.forEach(function(v){ a.push(v); });&#xd;
-                    return a.join(&quot;, &quot;);&#xd;
-                }&#xd;
-            }&#xd;
-        }&#xd;
-        // Java collection (has iterator())&#xd;
-        if (typeof col.iterator === &apos;function&apos;) {&#xd;
-            var arr = [];&#xd;
-            var it2 = col.iterator();&#xd;
-            while (it2.hasNext()) {&#xd;
-                arr.push(it2.next());&#xd;
-            }&#xd;
-            return arr.join(&quot;, &quot;);&#xd;
-        }&#xd;
-        // Java List with size()/get()&#xd;
-        if (typeof col.size === &apos;function&apos; &amp;&amp; typeof col.get === &apos;function&apos;) {&#xd;
-            var arr2 = [];&#xd;
-            for (var i = 0; i &lt; col.size(); i++) arr2.push(col.get(i));&#xd;
-            return arr2.join(&quot;, &quot;);&#xd;
-        }&#xd;
-        // last resort&#xd;
-        return String(col);&#xd;
-    } catch (err) {&#xd;
-        return String(col);&#xd;
-    }&#xd;
+function iterableToArrayStr(col) {
+    if (col == null) return &quot;&quot;;
+    try {
+        // plain JS array
+        if (Array.isArray(col)) return col.join(&quot;, &quot;);
+        // JS Set
+        if (typeof col.values === &apos;function&apos;) {
+            var a = [];
+            var it = col.values();
+            // iterator may be an object with next() or a simple iterable
+            try {
+                var next;
+                while (!(next = it.next()).done) {
+                    a.push(next.value);
+                }
+                return a.join(&quot;, &quot;);
+            } catch(e) {
+                // fallback for older engines: use forEach if present
+                if (typeof col.forEach === &apos;function&apos;) {
+                    col.forEach(function(v){ a.push(v); });
+                    return a.join(&quot;, &quot;);
+                }
+            }
+        }
+        // Java collection (has iterator())
+        if (typeof col.iterator === &apos;function&apos;) {
+            var arr = [];
+            var it2 = col.iterator();
+            while (it2.hasNext()) {
+                arr.push(it2.next());
+            }
+            return arr.join(&quot;, &quot;);
+        }
+        // Java List with size()/get()
+        if (typeof col.size === &apos;function&apos; &amp;&amp; typeof col.get === &apos;function&apos;) {
+            var arr2 = [];
+            for (var i = 0; i &lt; col.size(); i++) arr2.push(col.get(i));
+            return arr2.join(&quot;, &quot;);
+        }
+        // last resort
+        return String(col);
+    } catch (err) {
+        return String(col);
+    }
 }
 */</script>
           </com.mirth.connect.plugins.javascriptstep.JavaScriptStep>
@@ -1853,7 +2004,15 @@ function iterableToArrayStr(col) {&#xd;
             <sequenceNumber>0</sequenceNumber>
             <enabled>true</enabled>
             <script>var path = String(channelMap.get(&quot;requestedPath&quot;)).replace(/\/$/, &quot;&quot;);
-return path != &quot;/tenants&quot;  &amp;&amp; path != &quot;/metadata&quot; &amp;&amp; path != &quot;/Bundles/status/operation-outcome&quot; &amp;&amp; path != &quot;/Bundles/status/nyec-submission-failed&quot; &amp;&amp; !/^\/Bundle\/(?:status|\$status|%24status)\/[^\/]+\/?$/i.test(path);</script>
+//return path != &quot;/tenants&quot;  &amp;&amp; path != &quot;/metadata&quot; &amp;&amp; path != &quot;/Bundles/status/operation-outcome&quot; &amp;&amp; path != &quot;/Bundles/status/nyec-submission-failed&quot; &amp;&amp; !/^\/Bundle\/(?:status|\$status|%24status)\/[^\/]+\/?$/i.test(path);
+return (
+    path != &quot;/tenants&quot; &amp;&amp;
+    path != &quot;/metadata&quot; &amp;&amp;
+    path != &quot;/Bundles/status/operation-outcome&quot; &amp;&amp;
+    path != &quot;/Bundles/status/nyec-submission-failed&quot; &amp;&amp;
+    !/^\/Bundle\/(?:status|\$status|%24status)\/[^\/]+\/?$/i.test(path) &amp;&amp;
+    !/^\/replay\/(fhir|ccda|hl7|csv)$/i.test(path)
+);</script>
           </com.mirth.connect.plugins.javascriptrule.JavaScriptRule>
         </elements>
       </filter>
@@ -1861,6 +2020,308 @@ return path != &quot;/tenants&quot;  &amp;&amp; path != &quot;/metadata&quot; &a
       <mode>DESTINATION</mode>
       <enabled>true</enabled>
       <waitForPrevious>true</waitForPrevious>
+    </connector>
+    <connector version="26.9.0">
+      <metaDataId>5</metaDataId>
+      <name>dest_replay</name>
+      <properties class="com.mirth.connect.connectors.js.JavaScriptDispatcherProperties" version="26.9.0">
+        <pluginProperties/>
+        <destinationConnectorProperties version="26.9.0">
+          <queueEnabled>false</queueEnabled>
+          <sendFirst>false</sendFirst>
+          <retryIntervalMillis>10000</retryIntervalMillis>
+          <regenerateTemplate>false</regenerateTemplate>
+          <retryCount>0</retryCount>
+          <rotate>false</rotate>
+          <includeFilterTransformer>false</includeFilterTransformer>
+          <threadCount>1</threadCount>
+          <threadAssignmentVariable></threadAssignmentVariable>
+          <validateResponse>false</validateResponse>
+          <resourceIds class="linked-hash-map">
+            <entry>
+              <string>Default Resource</string>
+              <string>[Default Resource]</string>
+            </entry>
+          </resourceIds>
+          <queueBufferSize>1000</queueBufferSize>
+          <reattachAttachments>true</reattachAttachments>
+        </destinationConnectorProperties>
+        <script>var Instant = Packages.java.time.Instant;
+var Duration = Packages.java.time.Duration;
+
+/**
+    Sends the forward payload to the DataLake and saves the response into the fhir interaction table.
+    Success -&gt; &quot;Forwarded HTTP Response&quot;; any failure (exception, non-2xx, status != success)
+    -&gt; &quot;Forwarded HTTP Response Error&quot; with the failure message.
+    @return {Object} { responseSaved: boolean, success: boolean, errorMessage: string }
+*/
+function replay_forwardToDataLakeAndSave(details, interactionId, tenantName, uri, source) {
+    var outcome = { responseSaved: false, success: false, errorMessage: &quot;&quot; };
+    var response = null;
+    var parsedResponse = null;
+    var start = Instant.now();
+
+    try {
+        response = sendToDataLake(details.payload, tenantName);
+        if (response == null) { throw &quot;No response from DataLake&quot;; }
+        try {
+            parsedResponse = JSON.parse(response.responseBody);
+        } catch (pe) {
+            parsedResponse = { status: &quot;failure&quot;, error: &quot;Invalid JSON&quot;, message: String(response.responseBody) };
+        }
+    } catch (sendErr) {
+        var sendMsg = sendErr.javaException ? String(sendErr.javaException.getMessage())
+                    : (sendErr.message ? String(sendErr.message) : String(sendErr));
+        logger.error(&quot;Replay: sending to DataLake failed for &quot; + interactionId + &quot;: &quot; + sendMsg);
+        response = { statusCode: 0, responseBody: &quot;&quot; };
+        parsedResponse = { status: &quot;failure&quot;, error: &quot;DataLake submission failed&quot;, message: sendMsg };
+    }
+
+    //logger.info(&quot;Replay API Time Taken: &quot; + Duration.between(start, Instant.now()).toMillis() + &quot; ms&quot;);
+    //logger.info(&quot;Replay Status Code: &quot; + response.statusCode);
+
+    var dlStatus = String(parsedResponse.status || &quot;&quot;).toLowerCase();
+    var dlSuccess = response.statusCode &gt;= 200 &amp;&amp; response.statusCode &lt; 300 &amp;&amp; dlStatus == &quot;success&quot;;
+    outcome.success = dlSuccess;
+    if (!dlSuccess) { outcome.errorMessage = JSON.stringify(parsedResponse); }
+
+    var responseJson = JSON.stringify(parsedResponse);
+
+    // Existing response row: replace its nature/payload. Otherwise insert a new one.
+    var isUpdated = replay_updateDataLakeSubmissionResponse(interactionId, responseJson, dlSuccess ? &quot;Success&quot; : &quot;Failed&quot;);
+
+    if (isUpdated == &quot;f&quot;) {
+        saveFHIRPayload(
+            interactionId, tenantName, uri, responseJson,
+            dlSuccess ? &quot;saveForwardFHIRSuccess&quot; : &quot;saveForwardFHIRFailure&quot;,
+            source, false,
+            details.group_hub_interaction_id,
+            details.source_hub_interaction_id
+        );
+    }
+    outcome.responseSaved = true;
+    return outcome;
+}
+
+//replay/fhir
+//var contextPath = String(channelMap.get(&quot;requestedPath&quot;));
+var contextPath = String(channelMap.get(&quot;requestedPath&quot;)).split(&quot;?&quot;)[0];
+if (contextPath == &quot;/replay/fhir&quot; || contextPath == &quot;/replay/fhir/&quot;) {
+
+    var suppliedReplayId = channelMap.get(&quot;replayID&quot;);
+    var replayId = (suppliedReplayId == null || String(suppliedReplayId).trim() === &quot;&quot;)
+        ? generateUuid().toString()
+        : String(suppliedReplayId).trim();
+
+    var startDate = channelMap.get(&quot;startDate&quot;);
+    var endDate = channelMap.get(&quot;endDate&quot;);
+    var tenantId = channelMap.get(&quot;tenantId&quot;);
+    var source = channelMap.get(&quot;source&quot;);
+    var filter_source_type = channelMap.get(&quot;filter_source_type&quot;); /*To get the fhir bundles (with any missing nature) generated from filter_source_type (CCDA/HL7V2/CSV/FHIR) files only*/
+    
+    var result = replay_getBundlesWithMissingNatures(source, startDate, endDate, tenantId, filter_source_type);
+    var bundleList = (result != null &amp;&amp; result.bundles != null) ? result.bundles : [];
+    var bundleCount = bundleList.length;
+
+    if (bundleCount == 0) {
+        var emptyResponse = {
+            replay_id: replayId,
+            total_bundles: 0,
+            message: &quot;No bundles to replay during this period.&quot;
+        };
+        logger.info(&quot;Replay Result: &quot; + JSON.stringify(emptyResponse));
+        responseMap.put(&quot;finalResponse&quot;, JSON.stringify(emptyResponse));
+
+    } else {
+        var Runnable = java.lang.Runnable;
+        var Thread = java.lang.Thread;
+        var replayTask =
+            new Runnable({
+
+            run: function() {
+                try {
+                    //logger.info(&quot;FHIR Replay Background Processing Started&quot;);
+
+                    for (var i = 0; i &lt; bundleList.length; i++) {
+                        var fhir_bundle = bundleList[i];  // each element IS the bundle object	
+                        var bundle_id = fhir_bundle.bundle_id;
+                        var tenant_name = fhir_bundle.tenant_name;
+                        var interaction_id = fhir_bundle.hub_interaction_id;
+                        var uri = fhir_bundle.uri;
+                        var source = fhir_bundle.source_type;
+                        var missing_natures = fhir_bundle.missing_natures;
+                        var status = &quot;Success&quot;;
+                        var errorMessage = &quot;&quot;;
+                        var newOFPDetails = null;
+                        var replayedNatures = [];     // natures replayed successfully for this bundle
+
+                        try {
+                            var bundleLabel = (bundle_id != null &amp;&amp; String(bundle_id).trim() !== &quot;&quot;) ? String(bundle_id) : String(interaction_id);
+
+                            // 1. Original FHIR Payload
+			                //    If missing_natures contains &quot;Original FHIR Payload&quot;, then call the function &apos;replay_get_missing_nature_fhir_request_details&apos; to get the details by passing the nature and the hub_interaction_id.
+                            //    Then call the FHIR service to save &quot;Original FHIR Payload&quot;
+                            if (missing_natures.includes(&quot;Original FHIR Payload&quot;)) {
+                                newOFPDetails = replay_getMissingNatureFHIRRequestDetails(interaction_id, &quot;Original FHIR Payload&quot;, source); // Get the payload to be ingested as Original FHIR Payload
+                                
+                                if (newOFPDetails != null &amp;&amp; newOFPDetails.payload != null) {
+				                    //Call FHIR service to save &quot;Original FHIR Payload&quot;
+                                    var isOFPSaved = replay_saveNatureByCallingFHIRService(newOFPDetails, &quot;Original FHIR Payload&quot;);
+                                    if (isOFPSaved) { replayedNatures.push(&quot;Original FHIR Payload&quot;); }
+                                }
+                            }
+
+                            // 2. techByDesignDisposition 
+			                //    If missing_natures contains &quot;techByDesignDisposition&quot;, get the Original FHIR Payload, then call the FHIR service with the payload and get back the payload for techByDesignDisposition (operation Outcome) as techbd_payload.
+                            if (missing_natures.includes(&quot;techByDesignDisposition&quot;)) {
+                                newOFPDetails = replay_getMissingNatureFHIRRequestDetails(interaction_id, &quot;techByDesignDisposition&quot;, source);
+                                if (newOFPDetails != null &amp;&amp; newOFPDetails.payload != null) {
+				                    //Call FHIR service to save &quot;techByDesignDisposition&quot;
+                                    var isDispSaved = replay_saveNatureByCallingFHIRService(newOFPDetails, &quot;techByDesignDisposition&quot;);
+                                    if (isDispSaved) { replayedNatures.push(&quot;techByDesignDisposition&quot;); }
+                                }
+                            }
+
+                            // 3. Forward HTTP Request 
+			                //    If missing_natures contains &quot;Forward HTTP Request&quot;, then call the function &apos;get_missing_nature_fhir_request_details&apos; passing the nature to get the payload and save it.
+                            //    Then the return Payload should submit to DataLake and the response should also be saved into the fhir interaction table using register_interaction_fhir_request function.
+                            //    While saving the response, check the &quot;Forwarded HTTP Response / Forwarded HTTP Response Error&quot; is already exists or not. If already exists, replace the nature, if different.                            
+                            if (missing_natures.includes(&quot;Forward HTTP Request&quot;)) {
+                                newOFPDetails = replay_getMissingNatureFHIRRequestDetails(interaction_id, &quot;Forward HTTP Request&quot;, source);
+                                if (newOFPDetails != null &amp;&amp; newOFPDetails.payload != null) {
+                                    saveFHIRPayload(
+                                        interaction_id, tenant_name, uri,
+                                        JSON.stringify(newOFPDetails.payload),
+                                        &quot;saveForwardFHIRPayload&quot;, source, false,
+                                        newOFPDetails.group_hub_interaction_id,
+                                        newOFPDetails.source_hub_interaction_id
+                                    );
+                                    replayedNatures.push(&quot;Forward HTTP Request&quot;);
+
+                                    var fwdOutcome = replay_forwardToDataLakeAndSave(newOFPDetails, interaction_id, tenant_name, uri, source);
+                                    if (fwdOutcome.responseSaved) {
+                                        replayedNatures.push(&quot;Forwarded HTTP Response / Forwarded HTTP Response Error&quot;);
+                                    }
+                                    if (!fwdOutcome.success) {
+                                        status = &quot;Failed&quot;;
+                                        errorMessage = fwdOutcome.errorMessage;
+                                    }
+                                }
+
+                            // 4. Response nature missing, Forward HTTP Request already exists
+                            //    If missing_natures contains &quot;Forwarded HTTP Response / Forwarded HTTP Response Error&quot; but no &quot;Forward HTTP Request&quot;, then call the function &apos;save_missing_fhir_request_natures&apos; passing the nature.
+                            //    Then the return Payload should submit to DataLake and the response should be saved into the fhir interaction table using register_interaction_fhir_request function.
+                            } else if (missing_natures.includes(&quot;Forwarded HTTP Response / Forwarded HTTP Response Error&quot;)) {
+                                newOFPDetails = replay_getMissingNatureFHIRRequestDetails(interaction_id, &quot;Forward HTTP Request&quot;, source);
+                                if (newOFPDetails != null &amp;&amp; newOFPDetails.payload != null) {
+                                    var respOutcome = replay_forwardToDataLakeAndSave(newOFPDetails, interaction_id, tenant_name, uri, source);
+                                    if (respOutcome.responseSaved) {
+                                        replayedNatures.push(&quot;Forwarded HTTP Response / Forwarded HTTP Response Error&quot;);
+                                    }
+                                    if (!respOutcome.success) {
+                                        status = &quot;Failed&quot;;
+                                        errorMessage = respOutcome.errorMessage;
+                                    }
+                                }
+                            }
+
+                        } catch (e) {
+                            status = &quot;Failed&quot;;
+                            if (e.javaException) {
+                                errorMessage = e.javaException.getMessage();
+                            } else if (e.message) {
+                                errorMessage = e.message;
+                            } else {
+                                errorMessage = String(e);
+                            }
+                            logger.error(&quot;Replay Failed: &quot; + errorMessage);
+
+                        } finally {
+			                // Save the bundle details with the natures replayed successfullyinto the missing_bundles_replay_details table and update the replay_on and replay_status columns of sat_fhir_interaction table for the newly inserted/updated rows.
+                            try {
+                                replay_saveMissingNatureMasterDetails(replayId, fhir_bundle, replayedNatures);
+                            } catch (saveErr) {
+                                logger.error(&quot;Saving replay details failed for &quot; + interaction_id + &quot;: &quot; + saveErr);
+                            }
+                        }
+                    }
+
+                    //logger.info(&quot;FHIR Replay Background Processing Completed&quot;);
+
+                } catch (threadError) {
+                    logger.error(&quot;Replay Background Thread Failed: &quot; + threadError);
+                }
+            }
+        });
+
+        var replayThread = new Thread(replayTask);
+        replayThread.start();
+
+        var immediateResponse = {
+            replay_id: replayId,
+            total_bundles: bundleCount,
+            message: &quot;Replay started. Please refer to the Hub UI Interactions &gt; FHIR Data tab for detailed status updates.&quot;
+        };
+        responseMap.put(&quot;finalResponse&quot;, JSON.stringify(immediateResponse));
+    }
+}</script>
+      </properties>
+      <transformer version="26.9.0">
+        <elements>
+          <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.9.0">
+            <name>test</name>
+            <sequenceNumber>0</sequenceNumber>
+            <enabled>true</enabled>
+            <script>logger.info(&quot;FHIR Replay Channel Started - transformer&quot;);</script>
+          </com.mirth.connect.plugins.javascriptstep.JavaScriptStep>
+        </elements>
+        <inboundDataType>RAW</inboundDataType>
+        <outboundDataType>RAW</outboundDataType>
+        <inboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
+            <splitType>JavaScript</splitType>
+            <batchScript></batchScript>
+          </batchProperties>
+        </inboundProperties>
+        <outboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
+            <splitType>JavaScript</splitType>
+            <batchScript></batchScript>
+          </batchProperties>
+        </outboundProperties>
+      </transformer>
+      <responseTransformer version="26.9.0">
+        <elements/>
+        <inboundDataType>RAW</inboundDataType>
+        <outboundDataType>RAW</outboundDataType>
+        <inboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
+            <splitType>JavaScript</splitType>
+            <batchScript></batchScript>
+          </batchProperties>
+        </inboundProperties>
+        <outboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
+            <splitType>JavaScript</splitType>
+            <batchScript></batchScript>
+          </batchProperties>
+        </outboundProperties>
+      </responseTransformer>
+      <filter version="26.9.0">
+        <elements>
+          <com.mirth.connect.plugins.javascriptrule.JavaScriptRule version="26.9.0">
+            <name>redirection</name>
+            <sequenceNumber>0</sequenceNumber>
+            <enabled>true</enabled>
+            <script>var path = String(channelMap.get(&quot;requestedPath&quot;)).replace(/\/$/, &quot;&quot;);
+return /^\/replay\/(fhir|ccda|hl7|csv)$/i.test(path);</script>
+          </com.mirth.connect.plugins.javascriptrule.JavaScriptRule>
+        </elements>
+      </filter>
+      <transportName>JavaScript Writer</transportName>
+      <mode>DESTINATION</mode>
+      <enabled>true</enabled>
+      <waitForPrevious>false</waitForPrevious>
     </connector>
   </destinationConnectors>
   <preprocessingScript>// Modify the message variable below to pre process data
@@ -1875,17 +2336,17 @@ return path != &quot;/tenants&quot;  &amp;&amp; path != &quot;/metadata&quot; &a
 ///////////////////////////////////////////////////////////////////////////
 // Access the required header values using getHeader method
 
-// Function to extract a query param from the URI&#xd;
-function getQueryParam(uriString, paramName) {&#xd;
-    if (!uriString) return null;&#xd;
-    var regex = new RegExp(&apos;[?&amp;]&apos; + paramName + &apos;=([^&amp;]*)&apos;, &apos;i&apos;);&#xd;
-    var match = uriString.match(regex);&#xd;
-    return (match &amp;&amp; match[1]) ? decodeURIComponent(match[1]) : null;&#xd;
+// Function to extract a query param from the URI
+function getQueryParam(uriString, paramName) {
+    if (!uriString) return null;
+    var regex = new RegExp(&apos;[?&amp;]&apos; + paramName + &apos;=([^&amp;]*)&apos;, &apos;i&apos;);
+    var match = uriString.match(regex);
+    return (match &amp;&amp; match[1]) ? decodeURIComponent(match[1]) : null;
 }
 
 channelMap.put(&apos;getQueryParam&apos;, getQueryParam);
 var getQueryParameter = channelMap.get(&apos;getQueryParam&apos;);
-var requestedPath = sourceMap.get(&apos;contextPath&apos;);
+var requestedPath = String(sourceMap.get(&apos;contextPath&apos;));
 
 // Read both headers
 var overridePath = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Override-Request-URI&apos;);
@@ -1900,12 +2361,10 @@ var effectivePath = (overridePath &amp;&amp; overridePath.trim() !== &apos;&apos
 
 // If we found a usable override path, apply it
 if (effectivePath !== null) {
-    requestedPath = effectivePath;
+    requestedPath = String(effectivePath);
 }
 
 channelMap.put(&quot;requestedPath&quot;, requestedPath);
-
-
 
 if (
     requestedPath == &quot;/&quot; ||
@@ -1923,7 +2382,20 @@ if (
     /^\/Bundle\/(?:status|\$status|%24status)\/[^\/]+\/?$/i.test(String(requestedPath))
 ) {
     return;
-}&#xd;
+}
+
+var cleanPath = requestedPath.split(&quot;?&quot;)[0].replace(/\/$/, &quot;&quot;);
+var isReplay = /^\/replay\/(fhir|ccda|hl7|csv)$/i.test(cleanPath);
+channelMap.put(&quot;isReplay&quot;, isReplay);
+logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;]: Preprocessor - isReplay: &quot; + isReplay + &quot;, cleanPath: &quot; + cleanPath + &quot;, requestedPath: &quot; + requestedPath);
+if (isReplay) {
+    channelMap.put(&apos;channelName&apos;, channelName);
+    channelMap.put(&apos;tenantId&apos;, $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Tenant-ID&apos;));
+    channelMap.put(&apos;startDate&apos;, getQueryParameter(sourceMap.get(&apos;uri&apos;), &apos;startDate&apos;));
+    channelMap.put(&apos;endDate&apos;, getQueryParameter(sourceMap.get(&apos;uri&apos;), &apos;endDate&apos;));
+    channelMap.put(&apos;source&apos;, getQueryParameter(sourceMap.get(&apos;uri&apos;), &apos;source&apos;));
+    return message;
+}
 
 // ---- REQUEST BODY VALIDATION ----
 if (requestedPath != &quot;/tenants&quot; || requestedPath != &quot;/tenants/&quot;) {
@@ -2049,8 +2521,8 @@ logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTI
 channelMap.put(&apos;tenantId&apos;, tenantId);
 
 
-&#xd;
-var userAgent = $(&apos;headers&apos;).getHeader(&apos;User-Agent&apos;);&#xd;
+
+var userAgent = $(&apos;headers&apos;).getHeader(&apos;User-Agent&apos;);
 channelMap.put(&apos;userAgent&apos;, userAgent);
 
 
@@ -2059,15 +2531,15 @@ channelMap.put(&apos;userAgent&apos;, userAgent);
 var severity = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Validation-Severity-Level&apos;)
             || $(&apos;headers&apos;).getHeader(&apos;x-techbd-validation-severity-level&apos;);
 
-var validationSeverityLevel = &quot;error&quot;;&#xd;
+var validationSeverityLevel = &quot;error&quot;;
 var incomingSeverity = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Validation-Severity-Level&apos;);
 
-&#xd;
-&#xd;
-// If header has valid value, use it; otherwise keep default&#xd;
-if (incomingSeverity != null &amp;&amp; incomingSeverity.trim() !== &apos;&apos;) {&#xd;
-    validationSeverityLevel = incomingSeverity;&#xd;
-}&#xd;
+
+
+// If header has valid value, use it; otherwise keep default
+if (incomingSeverity != null &amp;&amp; incomingSeverity.trim() !== &apos;&apos;) {
+    validationSeverityLevel = incomingSeverity;
+}
 
 channelMap.put(&quot;validationSeverityLevel&quot;,validationSeverityLevel);
 
@@ -2146,14 +2618,16 @@ var Duration = Packages.java.time.Duration;
 var chlName = channelMap.get(&apos;channelName&apos;);
 var interactionId = channelMap.get(&quot;interactionId&quot;);
 var isActionDiscard = channelMap.get(&quot;isActionDiscard&quot;);
-var requestUri = channelMap.get(&quot;requestUri&quot;);;
-
+var requestUri = channelMap.get(&quot;requestUri&quot;);
+var isReplay = channelMap.get(&apos;isReplay&apos;) === true ||
+               String(channelMap.get(&apos;isReplay&apos;)) === &apos;true&apos;;
 
 var requestedPath = channelMap.get(&apos;requestedPath&apos;);
 logger.info(&quot;requestedPath&quot;+requestedPath);
 if (
     requestedPath == &quot;/&quot; ||
-    requestedPath == &quot;/healthcheck&quot; 
+    requestedPath == &quot;/healthcheck&quot; ||
+    isReplay
 ) {
     return;
 }
@@ -2340,7 +2814,7 @@ var datalakeApiUrl = channelMap.get(&apos;DATALAKE_API_URL&apos;);
 		if (status === &quot;success&quot;) {
 		   
 		    var operation = &quot;saveForwardFHIRSuccess&quot;;
-		logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + chlName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:  saveForwardFHIRSuccess - FHIR Data Lake Complete Payload save &quot;);
+		    logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + chlName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:  saveForwardFHIRSuccess - FHIR Data Lake Complete Payload save &quot;);
 		
 		try{
 			logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + chlName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: REGISTER State Complete : BEGIN for inteaction id  : &quot;+interactionId + &quot; tenant id : &quot; + tenantId + &quot; requestUri : &quot; + requestUri);
@@ -2373,7 +2847,7 @@ var datalakeApiUrl = channelMap.get(&apos;DATALAKE_API_URL&apos;);
 		} else {
 		    logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + chlName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: error - status: &quot; + status);
 		    var operation = &quot;saveForwardFHIRFailure&quot;;
-		logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + chlName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:  saveForwardFHIRFailure - FHIR Data Lake Forward Payload save &quot;);
+		    logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + chlName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:  saveForwardFHIRFailure - FHIR Data Lake Forward Payload save &quot;);
 		
 		try{
 			logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + chlName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: REGISTER State Fail : BEGIN for inteaction id  : &quot;+interactionId + &quot; tenant id : &quot; + tenantId);
@@ -2725,7 +3199,7 @@ return;</undeployScript>
     <metadata>
       <enabled>true</enabled>
       <lastModified>
-        <time>1795498464315</time>
+        <time>1797512256212</time>
         <timezone>Asia/Calcutta</timezone>
       </lastModified>
       <pruningSettings>
@@ -2733,12 +3207,12 @@ return;</undeployScript>
         <archiveEnabled>true</archiveEnabled>
         <pruneErroredMessages>false</pruneErroredMessages>
       </pruningSettings>
-      <userId>6</userId>
+      <userId>1</userId>
     </metadata>
     <channelTags>
       <channelTag>
-        <id>3e9a1baa-8ef0-4f49-935e-2fd3a9dc7ebe</id>
-        <name>0_8_50</name>
+        <id>e7235030-57a7-4906-a0ff-4a2b80e560c4</id>
+        <name>0_8_51</name>
         <channelIds>
           <string>3ab2e65e-b5fd-448d-b879-e42bc1a00203</string>
           <string>f701ba21-58fd-4731-827f-7e2af70c0e52</string>

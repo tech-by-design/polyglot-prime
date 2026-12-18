@@ -19,7 +19,7 @@
     </modules>
 
     <properties>
-        <revision>0.2135.0</revision>
+        <revision>0.2136.0</revision>
         <java.version>21</java.version>
         <spring-boot.version>3.5.16</spring-boot.version>
         <aws.sdk.version>2.59.12</aws.sdk.version>
