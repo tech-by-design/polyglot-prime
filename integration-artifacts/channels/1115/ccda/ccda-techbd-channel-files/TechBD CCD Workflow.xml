@@ -2,9 +2,9 @@
   <id>a581aac5-930d-4a48-b2c3-d3b7e0aebb4f</id>
   <nextMetaDataId>12</nextMetaDataId>
   <name>TechBD CCD Workflow</name>
-  <description>Version 0.5.48
-prevent globalMap URL conflicts across workflow channels</description>
-  <revision>10</revision>
+  <description>Version 0.5.49
+Implemented replay of CCDA files to insert the missing natures.</description>
+  <revision>96</revision>
   <sourceConnector version="26.9.0">
     <metaDataId>0</metaDataId>
     <name>sourceConnector</name>
@@ -110,7 +110,6 @@ function getHeaderValues() {
             datalakeApiUrl : channelMap.get(&apos;DATALAKE_API_URL&apos;)
         }
     });
-    //logger.info(&quot;headerJson: &quot; + headerJson);
     return headerJson;
 }
 
@@ -126,16 +125,7 @@ function toJsonb(value) {
     return jsonbObj;
 }
 
-
 function saveCcdaPayload(interactionId, tenantId, requestUri, payloadJson, operation) {
-	
-	logger.info(
-    &quot;interactionId: &quot; + interactionId +
-    &quot;, tenantId: &quot; + tenantId +
-    &quot;, requestUri: &quot; + requestUri +
-    &quot;, operation: &quot; + operation
-	);
-	
 	var DriverManager = java.sql.DriverManager;
 	var conn = null;
 	var stmt = null;
@@ -148,16 +138,16 @@ function saveCcdaPayload(interactionId, tenantId, requestUri, payloadJson, opera
 		var dbPassword = globalMap.get(&apos;jdbcPassword&apos;);
 
 		var ccdaAuthoringDevice = channelMap.get(&apos;ehrVendor&apos;);
-	     //If any error happens in between, find the ccda source type from the input file
-	if (operation === &quot;saveOgCCDAPayload&quot; &amp;&amp; typeof ccdaAuthoringDevice === &apos;undefined&apos; || ccdaAuthoringDevice === &quot;&quot; || ccdaAuthoringDevice === null){
-		if (/epic/i.test(payloadJson)) { channelMap.put(&apos;ehrVendor&apos;, &apos;Epic&apos;); }
-		if (/medent/i.test(payloadJson)) { channelMap.put(&apos;ehrVendor&apos;, &apos;Medent&apos;); }
-		if (/athenahealth/i.test(payloadJson)) { channelMap.put(&apos;ehrVendor&apos;, &apos;AthenaHealth&apos;); }
-		ccdaAuthoringDevice = channelMap.get(&apos;ehrVendor&apos;);
-	}
-	if (ccdaAuthoringDevice == &apos;Other&apos;) { ccdaAuthoringDevice = null; }
+	    //If any error happens in between, find the ccda source type from the input file
+
+        if (operation === &quot;saveOgCCDAPayload&quot; &amp;&amp; typeof ccdaAuthoringDevice === &apos;undefined&apos; || ccdaAuthoringDevice === &quot;&quot; || ccdaAuthoringDevice === null){
+            if (/epic/i.test(payloadJson)) { channelMap.put(&apos;ehrVendor&apos;, &apos;Epic&apos;); }
+            if (/medent/i.test(payloadJson)) { channelMap.put(&apos;ehrVendor&apos;, &apos;Medent&apos;); }
+            if (/athenahealth/i.test(payloadJson)) { channelMap.put(&apos;ehrVendor&apos;, &apos;AthenaHealth&apos;); }
+            ccdaAuthoringDevice = channelMap.get(&apos;ehrVendor&apos;);
+        }
+        if (ccdaAuthoringDevice == &apos;Other&apos;) { ccdaAuthoringDevice = null; }
 		
-		//Devl
 	    conn = DriverManager.getConnection(dbUrl, dbUser, dbPassword);
 	
 		var sql = &quot;select techbd_udi_ingress.register_interaction_ccda_request(?::text,?::text,?::jsonb,?::text,?::text,?::jsonb,?::text,?::text,?::jsonb,?::text,?::text,?::text,?::text,?::text,?::text,?::text,?,?::text,?,?::text,?::text,?::text,?::text,?::text,?::text,?::text,?::text,?::text,?::text)&quot;;
@@ -186,7 +176,14 @@ function saveCcdaPayload(interactionId, tenantId, requestUri, payloadJson, opera
 			})), java.sql.Types.OTHER);
 			stmt.setString(4, &quot;VALIDATION_SUCCESS&quot;);	
 			stmt.setString(5, &quot;CONVERTED_TO_FHIR&quot;);
-		} else {
+		} else if (operation === &quot;saveConversionFailed&quot;) {
+			stmt.setObject(3, toJsonb(JSON.stringify({
+			    nature: &apos;Converted to FHIR&apos;,
+			    tenant_id: tenantId
+			})), java.sql.Types.OTHER);
+			stmt.setString(4, &quot;VALIDATION_SUCCESS&quot;);	
+			stmt.setString(5, &quot;FHIR_CONVERTION_FAILED&quot;);
+        } else {
 			stmt.setObject(3, toJsonb(JSON.stringify({
 			    nature: &apos;CCDA Validation Result&apos;,
 			    tenant_id: tenantId
@@ -202,16 +199,21 @@ function saveCcdaPayload(interactionId, tenantId, requestUri, payloadJson, opera
 			stmt.setObject(6, toJsonb(payloadJson), java.sql.Types.OTHER);	
 		}
 		
-		if(operation == &quot;saveValidationSuccess&quot; || operation == &quot;saveValidationFailed&quot; || operation === &quot;saveConversionSuccess&quot;){
+		/*if(operation == &quot;saveValidationSuccess&quot; || operation == &quot;saveValidationFailed&quot; || operation === &quot;saveConversionSuccess&quot;){
 			stmt.setNull(7, java.sql.Types.OTHER);
 		} else {
 			stmt.setString(7, payloadJson);
-		}			
+		}*/	
+        if(operation === &quot;saveOgCCDAPayload&quot;){
+			stmt.setString(7, payloadJson);
+		} else {
+			stmt.setNull(7, java.sql.Types.OTHER);
+		}
+
 		stmt.setNull(8, java.sql.Types.VARCHAR);
 		if(operation === &quot;saveOgCCDAPayload&quot;){
-		stmt.setObject(9, toJsonb(getHeaderValues()), java.sql.Types.OTHER);
-		}
-		else{
+		    stmt.setObject(9, toJsonb(getHeaderValues()), java.sql.Types.OTHER);
+		} else {
 			stmt.setNull(9, java.sql.Types.OTHER);
 		}
 		stmt.setNull(10, java.sql.Types.VARCHAR);
@@ -242,7 +244,6 @@ function saveCcdaPayload(interactionId, tenantId, requestUri, payloadJson, opera
 	} finally {
 	    if (stmt != null) stmt.close();
 	    if (conn != null) conn.close();
-	    logger.info(&quot;DB connection closed.&quot;);
 	}
 }</script>
         </com.mirth.connect.plugins.javascriptstep.JavaScriptStep>
@@ -253,7 +254,8 @@ function saveCcdaPayload(interactionId, tenantId, requestUri, payloadJson, opera
           <script>/**
 * Replacer function to remove empty values
 */
-var incomingInteractionId = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Interaction-ID&apos;);
+// Moved to extractClinicalDocument function
+/*var incomingInteractionId = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Interaction-ID&apos;);
 var interactionId;
 
 if (incomingInteractionId != null &amp;&amp; incomingInteractionId.trim() !== &apos;&apos;) {
@@ -263,7 +265,7 @@ if (incomingInteractionId != null &amp;&amp; incomingInteractionId.trim() !== &a
 }
 channelMap.put(&apos;interactionId&apos;, interactionId);
 var tenantId = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Tenant-ID&apos;);
-var requestedPath = sourceMap.get(&apos;contextPath&apos;);
+var requestedPath = sourceMap.get(&apos;contextPath&apos;);*/
 		
 function removeEmptyValues(key, value) {
   // Remove values that are empty strings, null, undefined, or empty objects/arrays
@@ -304,7 +306,7 @@ function getJsonInvalidOperationOutcome(errorMsg, code, severity) {
 }
 
 
-function saveDataLedgerSync(interactionId) {
+function saveDataLedgerSync(interactionId, action, destination) {
 	//*********** DATA LEDGER ***************
      var  currentTimestamEnd = new Date().toISOString().replace(/\.(\d{3})Z$/, function(match, millis) {
 		// Add 3 more random digits to simulate microseconds
@@ -314,8 +316,8 @@ function saveDataLedgerSync(interactionId) {
 	var payload = JSON.stringify({
         executedAt: currentTimestamEnd,
         actor: &quot;TechBD&quot;,
-        action: &quot;sent&quot;, 
-        destination: &quot;Invalid - CCD Conversion Failed&quot;,
+        action: action, //&quot;sent&quot;, 
+        destination: destination, //&quot;Invalid - CCD Conversion Failed&quot;,
         dataId: interactionId,
         payloadType: &quot;hrsnBundle&quot;
   	});		
@@ -329,7 +331,7 @@ function saveDataLedgerSync(interactionId) {
 	        logger.error(&quot;Error occurred while sending data to Data Ledger: &quot; + e.message);
 	   }
 	} else {
-	   logger.info(&quot;DATA_LEDGER_TRACKING is not true; skipping Data Ledger sync for sent.&quot;);
+	   logger.info(&quot;DATA_LEDGER_TRACKING is not true; skipping Data Ledger sync for &quot; + action + &quot;.&quot;);
 	}
 	//*********** DATA LEDGER ***************
 }			
@@ -496,6 +498,20 @@ function extractBoundaries(rawCcdaXml) {
 
 function extractClinicalDocument(rawXml) {
 	try {
+        //-------------------------------------//-------------------------------------//
+        var incomingInteractionId = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Interaction-ID&apos;);
+        var interactionId;
+
+        if (incomingInteractionId != null &amp;&amp; incomingInteractionId.trim() !== &apos;&apos;) {
+            interactionId = incomingInteractionId.trim();
+        } else {
+            interactionId = generateUuid();
+        }
+        channelMap.put(&apos;interactionId&apos;, interactionId);
+        var tenantId = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Tenant-ID&apos;);
+        var requestedPath = sourceMap.get(&apos;contextPath&apos;);
+        //-------------------------------------//-------------------------------------//
+
 		var rawCcdaXml = rawXml;
 		var extractedXml = extractClinicalDocumentFromRawXML(rawXml);
 		
@@ -563,18 +579,21 @@ function buildValidationErrorMessage(baseMessage, e) {
     return errorMessage;
 }
 
-function failAndExit(errorMsg, code, severity, interactionId, tenantId, requestedPath) {
+function failAndExit(errorMsg, code, severity, interactionId, tenantId, requestedPath, operation) {
     var outcome = getJsonInvalidOperationOutcome(errorMsg, code, severity);
+    var saveOperation = (operation != null &amp;&amp; String(operation).trim() !== &quot;&quot;)
+        ? String(operation)
+        : &quot;saveValidationFailed&quot;;
+
     try {
-		saveCcdaPayload(interactionId, tenantId, requestedPath, outcome, &quot;saveValidationFailed&quot;);
+		saveCcdaPayload(interactionId, tenantId, requestedPath, outcome, saveOperation);
     } catch (e) {
-        	logger.error(&quot;Failed to save validation failure: &quot; + e.message);
+        var failureType = (saveOperation == &quot;saveValidationFailed&quot;) ? &quot;validation&quot; : &quot;conversion&quot;;
+        logger.error(&quot;Failed to save &quot; + failureType + &quot; failure: &quot; + (e.message ? e.message : String(e)));
     }
 
     responseMap.put(&apos;finalResponse&apos;, JSON.stringify(outcome));
     channelMap.put(&apos;jsonResult&apos;, JSON.stringify(outcome));
-    logger.error(&quot;STOPPING PROCESSING: &quot; + errorMsg);
-
     throw new Error(&quot;STOP_PROCESSING&quot;);
 }
 
@@ -740,7 +759,7 @@ function convertCcdaToFhirBundle(phiFilteredXml) {
     // -----------------------------------
     // Load the XSLT template
     // -----------------------------------
-    var xsltPath = channelMap.get(&apos;cdaPhiBundle&apos;);&#xd;
+    var xsltPath = channelMap.get(&apos;cdaPhiBundle&apos;);
     
     var fileNameWithExt = xsltPath.substring(xsltPath.lastIndexOf(&apos;/&apos;) + 1);
     var fileName = fileNameWithExt.replace(&apos;.xslt&apos;, &apos;&apos;);
@@ -773,14 +792,14 @@ function convertCcdaToFhirBundle(phiFilteredXml) {
             new java.io.StringReader(includedContent)
         );
     }
-}));&#xd;       
+}));
+       
     var transformer = transformerFactory.newTransformer(xsltSource);
 */
 
     // XSLT (and its xsl:include files, resolved from Lookup) is compiled once per server and cached
     // (TechBD Functions &amp;gt; xmlCache). A new Transformer is created per message - Transformers are not thread-safe.
     var transformer = getCompiledXslt(fileName).newTransformer();
-    
     // -----------------------------------
     // Timestamp parameter
     // -----------------------------------
@@ -816,347 +835,363 @@ function convertCcdaToFhirBundle(phiFilteredXml) {
           <name>Validate HTTP Request and collect headers</name>
           <sequenceNumber>2</sequenceNumber>
           <enabled>true</enabled>
-          <script>logger.info(&quot;HTTP request validation started.&quot;);
-
-
-/********************************************
-    6 FETCH DEFAULT DATALAKE API URL (Plain text)
-********************************************/
-var rawHeader = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-DataLake-API-URL&apos;);
-var incomingHeader = rawHeader == null ? &quot;&quot; : String(rawHeader).trim();
-var allowedUrlsConfig = LookupHelper.get(
- 
-    &quot;Config&quot;,
- 
-    &quot;TECHBD_DEFAULT_DATALAKE_API_URL&quot;
- 
-);
-
-if (!allowedUrlsConfig || String(allowedUrlsConfig).trim() === &quot;&quot;) {
- 
-    throw &quot;TECHBD_DEFAULT_DATALAKE_API_URL is empty.&quot;;
- 
-}
-allowedUrlsConfig = String(allowedUrlsConfig).trim();
-
-if (incomingHeader !== &quot;&quot;) {
- 
-    var allowedUrls = allowedUrlsConfig.split(&quot;,&quot;);
- 
-    var isAllowed = false;
-    for (var i = 0; i &lt; allowedUrls.length; i++) {
- 
-        var allowedUrl = String(allowedUrls[i]).trim();
-        logger.info(
- 
-            &quot;Comparing incoming=[&quot; +
- 
-            incomingHeader +
- 
-            &quot;] with allowed=[&quot; +
- 
-            allowedUrl +
- 
-            &quot;]&quot;
- 
-        );
-        if (incomingHeader === allowedUrl) {
- 
-            isAllowed = true;
- 
-            break;
- 
-        }
- 
-    }
-    if (!isAllowed) {
- 
-        logger.error(
- 
-            &quot;Rejected DataLake API URL. Incoming: &quot; +
- 
-            incomingHeader +
- 
-            &quot;, Allowed URLs: &quot; +
- 
-            allowedUrlsConfig
- 
-        );
-        setErrorResponse(
- 
-            400,
- 
-            &quot;Invalid X-TechBD-DataLake-API-URL. Only approved DataLake URL is allowed.&quot;
- 
-        );
-        throw &quot;SSRF validation failed&quot;;
- 
-    }
-    datalakeApiUrl = incomingHeader;
- 
-} else {
- 
-    // Use first URL from whitelist as default
- 
-    datalakeApiUrl = String(
- 
-        allowedUrlsConfig.split(&quot;,&quot;)[0]
- 
-    ).trim();
- 
-}
-channelMap.put(&quot;DATALAKE_API_URL&quot;, datalakeApiUrl);
-
-
-/********************************************
-    7 FETCH DEFAULT DATALAKE API URL (Plain text)
-    WITH HEADER OVERRIDE SUPPORT
-********************************************/
-
-    // First, check if the header override is provided
-    var headerDataLakeApiUrl = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-DataLake-API-URL&apos;);
-    
-    if (headerDataLakeApiUrl &amp;&amp; String(headerDataLakeApiUrl).trim() !== &quot;&quot;) {
-        // Header provided - use it as override
-        headerDataLakeApiUrl = headerDataLakeApiUrl.trim();
-        channelMap.put(&quot;DATALAKE_API_URL&quot;, headerDataLakeApiUrl);
-        
-    } 
-
-/********************************************
-    8 FETCH DATA LEDGER  DATA_LEDGER_TRACKING (Plain text)
-********************************************/
- 
-try {
-    var dataLedgerTracking = LookupHelper.get(&quot;Config&quot;, &quot;DATA_LEDGER_TRACKING&quot;);
-    
-    channelMap.put(&quot;DATA_LEDGER_TRACKING&quot;, dataLedgerTracking);
-    globalMap.put(&quot;DATA_LEDGER_TRACKING&quot;, dataLedgerTracking);
- 
-} catch (e) {
-    logger.error(&quot;❌ Error processing DataLedger Lookup Manager(config): &quot; + e.message);
-}
-
-/********************************************
-    DONE
-********************************************/
-
+          <script>
+//logger.info(&quot;HTTP request validation started.&quot;);
 var requestedPath = sourceMap.get(&apos;contextPath&apos;);
+var replayPath = String(requestedPath).split(&quot;?&quot;)[0].replace(/\/$/, &quot;&quot;);
+var logPrefix = &quot;[CHANNEL: &quot; + channelName + &quot;] &quot;;
 
-if (requestedPath == &quot;/&quot;) {
-	return;
-}
+if (replayPath == &quot;/replay/ccda&quot; || replayPath == &quot;/replay/ccda/&quot;) {
+    var replayTenant = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Tenant-ID&apos;);
+    var replayStart  = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-StartDate&apos;);
+    var replayEnd    = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-EndDate&apos;);
+    var replayDateRx = /^\d{4}-\d{2}-\d{2}([T ].*)?$/;
+    var replayErrors = [];
 
-
-
-// Initialize missing headers array
-var missingHeaders = [];
-
-// Helper to check and store missing header
-function checkRequiredHeader(headerName, displayName, storeInMap, mapKey) {
-    var value = $(&apos;headers&apos;).getHeader(headerName);
-    
-    if (value == null || String(value).trim() === &quot;&quot;) {
-        missingHeaders.push(&quot;Missing required header &quot; + displayName);
-    } else if (storeInMap) {
-        channelMap.put(mapKey || headerName, value);
+    if (replayStart == null || !replayDateRx.test(String(replayStart).trim())) {
+        replayErrors.push(&quot;X-TechBD-StartDate is required (yyyy-MM-dd or ISO date-time)&quot;);
+    }
+    if (replayEnd == null || !replayDateRx.test(String(replayEnd).trim())) {
+        replayErrors.push(&quot;X-TechBD-EndDate is required (yyyy-MM-dd or ISO date-time)&quot;);
     }
 
-    return value;
-}
+    // tenant header is optional for replay (it is only a filter); dest_replay forwards these maps as headers
+    channelMap.put(&apos;tenantId&apos;,  replayTenant == null ? &quot;&quot; : String(replayTenant).trim());
+    channelMap.put(&apos;startDate&apos;, String(replayStart).trim());
+    channelMap.put(&apos;endDate&apos;,   String(replayEnd).trim());
+    channelMap.put(&apos;userAgent&apos;, String($(&apos;headers&apos;).getHeader(&apos;User-Agent&apos;) || &quot;&quot;));
+    //channelMap.put(&apos;interactionId&apos;, String($(&apos;headers&apos;).getHeader(&apos;X-TechBD-Interaction-ID&apos;) || &quot;&quot;));
+    channelMap.put(&apos;uri&apos;,         sourceMap.get(&apos;uri&apos;));
+    channelMap.put(&apos;contextPath&apos;, sourceMap.get(&apos;contextPath&apos;));
 
-///////////////////////////////////////////////////////////////////////////
-// Access the required header values using getHeader method
-// Mandatory: X-TechBD-Tenant-ID
-checkRequiredHeader(&apos;X-TechBD-Tenant-ID&apos;, &apos;X-TechBD-Tenant-ID&apos;, true, &apos;tenantId&apos;);
-
-// Retrieve the Content-Type header
-var contentType = $(&apos;headers&apos;).getHeader(&apos;Content-Type&apos;);
-// Check if the Content-Type is &apos;multipart/form-data&apos; and contains a boundary
-if (!contentType || !contentType.startsWith(&apos;multipart/form-data&apos;) /*|| !contentType.includes(&apos;boundary=&apos;)*/) {
-    missingHeaders.push(&quot;Content-Type must be &apos;multipart/form-data&apos; with boundary details&quot;);
-}
-
-// Get User-Agent header to set at HTTP Writer not to show &apos;Mirth connect&apos; as Agent at the application side.
-var userAgent = $(&apos;headers&apos;).getHeader(&apos;User-Agent&apos;);
-channelMap.put(&apos;userAgent&apos;, userAgent);
-
-var severityLevel = String($(&apos;headers&apos;).getHeader(&apos;X-TechBD-Validation-Severity-Level&apos;) || &quot;&quot;).trim();
-channelMap.put(&apos;SeverityLevel&apos;, severityLevel || &quot;error&quot;);
-
-channelMap.put(&apos;uri&apos;, sourceMap.get(&apos;uri&apos;));
-channelMap.put(&apos;contextPath&apos;, sourceMap.get(&apos;contextPath&apos;));
-setBaseFhirURL();
-
-//** Get CIN, NPI and TIN from headers for CCDA FHIR Bundle - Required for FHIR Bundle conversion only**//
-if (requestedPath == &quot;/ccda/Bundle/&quot; || requestedPath == &quot;/ccda/Bundle&quot;) {
-	//1.CIN
-	checkRequiredHeader(&apos;X-TechBD-CIN&apos;, &apos;X-TechBD-CIN&apos;, true, &apos;patientCIN&apos;);
-	
-	//2.NPI
-	var organizationNPI = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-OrgNPI&apos;);
-	
-	//3.TIN
-	var organizationTIN = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-OrgTIN&apos;);
-	
-	// Check if both are missing — only then it&apos;s an error
-	if ((organizationNPI == null || String(organizationNPI).trim() === &quot;&quot;) &amp;&amp;
-	    (organizationTIN == null || String(organizationTIN).trim() === &quot;&quot;)) {
-	    missingHeaders.push(&quot;Missing required header X-TechBD-OrgNPI and X-TechBD-OrgTIN. One is mandatory.&quot;);
-	} else {
-	    if (organizationNPI &amp;&amp; String(organizationNPI).trim() !== &quot;&quot;) {
-	        channelMap.put(&apos;organizationNPI&apos;, organizationNPI);
-	    }
-	    if (organizationTIN &amp;&amp; String(organizationTIN).trim() !== &quot;&quot;) {
-	        channelMap.put(&apos;organizationTIN&apos;, organizationTIN);
-	    }
-	}
-	
-	//4. Facility Code
-	checkRequiredHeader(&apos;X-TechBD-Facility-ID&apos;, &apos;X-TechBD-Facility-ID&apos;, true, &apos;facilityID&apos;);
-
-	//5. Encounter Type
-	checkRequiredHeader(&apos;X-TechBD-Encounter-Type&apos;, &apos;X-TechBD-Encounter-Type&apos;, true, &apos;encounterType&apos;);
-
-	//6.Screening code (used for Grouper resource) for Epic CCD files
-	var screeningCode = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Screening-Code&apos;);	
-	
-	if (screeningCode &amp;&amp; String(screeningCode).trim() !== &quot;&quot;) {
-	    channelMap.put(&apos;X-TechBD-Screening-Code&apos;, screeningCode);
-	    channelMap.put(&apos;screeningCode&apos;, screeningCode);
-	}
-
-	//7.Part 2 Data Flagging 
-	var part2DataFlag = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Part2&apos;);	
-	if (part2DataFlag &amp;&amp; String(part2DataFlag).trim() !== &quot;&quot;) {
-	    channelMap.put(&apos;X-TechBD-Part2&apos;, part2DataFlag);
-	    channelMap.put(&apos;XTechBDPart2&apos;, part2DataFlag);
-	}
-	// 8. OMH Flagging
-	var OMHFlag = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-OMH&apos;);
-	if (OMHFlag &amp;&amp; String(OMHFlag).trim() !== &quot;&quot;) {
-	    channelMap.put(&apos;X-TechBD-OMH&apos;, OMHFlag);
-	    channelMap.put(&apos;XTechBDOMH&apos;, OMHFlag);
-	}
-	
-	// 9. OPWDD Flagging
-	var OPWDDFlag = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-OPWDD&apos;);
-	if (OPWDDFlag &amp;&amp; String(OPWDDFlag).trim() !== &quot;&quot;) {
-	    channelMap.put(&apos;X-TechBD-OPWDD&apos;, OPWDDFlag);
-	    channelMap.put(&apos;XTechBDOPWDD&apos;, OPWDDFlag);
-	}
-}
-
-// If any missing headers were found, throw a single error
-if (missingHeaders.length &gt; 0) {
-    var errorMessage = &quot;Bad Request: &quot; + missingHeaders.join(&quot;; &quot;);
-    logger.error(errorMessage);
-    setErrorResponse(400, errorMessage);
-    throw errorMessage;
-}
-
-
-
-/////
-// Parse the incoming request (assumes multipart form data)
-var rawData = connectorMessage.getRawData();
-
-// Check if rawData is empty
-if (!rawData || rawData.trim().length == 0 || rawData.trim() == &apos;&apos;) {
-    errorMessage = &quot;Uploaded file is empty or missing.&quot;;
-    setErrorResponse(400, errorMessage);
-    throw errorMessage;
-}
-
-
-// -----------------------------------------------------
-// Multiple multipart / multiple file validation
-// -----------------------------------------------------
-var partMatches = rawData.match(/Content-Disposition:/g) || [];
-var fileMatches = rawData.match(/filename=&quot;/g) || [];
-
-// if more than one multipart input
-if (partMatches.length &gt; 1) {
-    var errorMessage = &quot;Multiple files detected in upload. Only one file is allowed.&quot;;
-    setErrorResponse(400, errorMessage);
-    throw errorMessage;
-}
-
-// if more than one file
-if (fileMatches.length &gt; 1) {
-    var errorMessage = &quot;Multiple files detected in upload. Only one file is allowed.&quot;;
-    setErrorResponse(400, errorMessage);
-    throw errorMessage;
-}
-
-// Parse the rawData as multipart form data
-var boundary = rawData.split(&quot;\r\n&quot;)[0];
-var parts = rawData.split(boundary);
-
-
-//------------------------------------------------------------------------------------
-//Check the file type, only .xml and .txt allowed
-var filename = null;
-var filenameMatch = rawData.match(/filename=&quot;([^&quot;]+)&quot;/); // Use regex to extract the filename from the Content-Disposition line
-
-if (filenameMatch &amp;&amp; filenameMatch.length &gt; 1) {
-    filename = filenameMatch[1];
-    channelMap.put(&apos;filename&apos;, filename);
-
-    //var extensionMatch = filename.match(/\.([0-9a-z]+)(?=[?#])?/i);
-    var extensionMatch = filename.match(/\.([0-9a-z]+)$/i);
-    var extension = extensionMatch ? extensionMatch[1].toLowerCase().trim() : null;
-
-    if (extension !== &quot;xml&quot; &amp;&amp; extension !== &quot;txt&quot;) {
-       var errorMessage = &quot;Unsupported file extension: &quot; + extension + &quot;. Only .xml and .txt are allowed.&quot;;
-       setErrorResponse(400, errorMessage); // Set the HTTP response status to 400 (Bad Request)
-    	  throw errorMessage; // Stop further processing by throwing an exception
-    }
-} else {
-    logger.warn(&quot;Filename not found in message content.&quot;);
-    errorMessage = &quot;Uploaded file is empty or missing.&quot;;
-    setErrorResponse(400, errorMessage);
-    throw errorMessage;
-}
-
-var xmlExtracted = extractClinicalDocument(rawData);
-if (!xmlExtracted || xmlExtracted.trim().length == 0 || xmlExtracted.trim() == &apos;&apos;) {
-    errorMessage = &quot;Could not find ClinicalDocument boundaries in XML.&quot;;
-    throw errorMessage;
-}
-
-//////////////////////////////////////////////////////
-// Read environment variables and set to global map //
-//////////////////////////////////////////////////////
-
-// Initialize missing environment variables array
-var missingEnvVars = [];
-
-// get the key from Lookup Manager
-var fhirBundleSubmissionApiUrl = LookupHelper.get(&quot;Config&quot;, &quot;MC_FHIR_BUNDLE_SUBMISSION_API_URL&quot;).trim();
-&#xd;
-    if (!fhirBundleSubmissionApiUrl || fhirBundleSubmissionApiUrl.trim() === &quot;&quot;) {
-        missingEnvVars.push(&quot;Lookup Manager configuration for MC_FHIR_BUNDLE_SUBMISSION_API_URL returned empty value&quot;);
+    // get the FHIR Replay API URL from Lookup Manager
+    var fhirReplayApiUrl = LookupHelper.get(&quot;Config&quot;, &quot;MC_FHIR_REPLAY_API_URL&quot;).trim();
+    if (!fhirReplayApiUrl || fhirReplayApiUrl.trim() === &quot;&quot;) {
+        replayErrors.push(&quot;Lookup Manager configuration for MC_FHIR_REPLAY_API_URL returned empty value&quot;);
     } else {
-        // 3️⃣ Store real value for later use
-        channelMap.put(&apos;fhirBundleSubmissionApiUrl&apos;, fhirBundleSubmissionApiUrl);
+        // Store real value for later use
+        channelMap.put(&apos;fhirReplayApiUrl&apos;, fhirReplayApiUrl);
     }
 
-// Fetch and check environment variable: MC_CCDA_SCHEMA_FOLDER
-var ccdaSchemaFolder = LookupHelper.get(&quot;Config&quot;, &quot;MC_CCDA_SCHEMA_FOLDER&quot;);
-if (ccdaSchemaFolder != null) {
-    channelMap.put(&apos;ccdaSchemaFolder&apos;, ccdaSchemaFolder);
-    channelMap.put(&apos;xsdFilePath&apos;, ccdaSchemaFolder + &apos;/CDA.xsd&apos;);
-} else {
-    missingEnvVars.push(&quot;MC_CCDA_SCHEMA_FOLDER is not set&quot;);
-}
+    // Fetch and check environment variable: MC_CCDA_SCHEMA_FOLDER
+    var ccdaSchemaFolder = LookupHelper.get(&quot;Config&quot;, &quot;MC_CCDA_SCHEMA_FOLDER&quot;);
+    if (ccdaSchemaFolder != null) {
+        channelMap.put(&apos;ccdaSchemaFolder&apos;, ccdaSchemaFolder);
+        channelMap.put(&apos;xsdFilePath&apos;, ccdaSchemaFolder + &apos;/CDA.xsd&apos;);
+    } else {
+        replayErrors.push(&quot;MC_CCDA_SCHEMA_FOLDER is not set&quot;);
+    }
 
-// If any env vars are missing, throw a single error
-if (missingEnvVars.length &gt; 0) {
-    var errorMessage = &quot;Server Error: &quot; + missingEnvVars.join(&quot;; &quot;);
-    logger.error(errorMessage);
-    setErrorResponse(500, errorMessage); // Internal Server Error
-    throw errorMessage;
+    if (replayErrors.length &gt; 0) {
+        var replayMsg = &quot;Bad Request: &quot; + replayErrors.join(&quot;; &quot;);
+        logger.error(logPrefix + replayMsg);
+        setErrorResponse(400, replayMsg);
+        throw replayMsg;
+    }
+    //return;
+} else {
+
+    /********************************************
+        6 FETCH DEFAULT DATALAKE API URL (Plain text)
+    ********************************************/
+    var rawHeader = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-DataLake-API-URL&apos;);
+    var incomingHeader = rawHeader == null ? &quot;&quot; : String(rawHeader).trim();
+    var allowedUrlsConfig = LookupHelper.get(&quot;Config&quot;, &quot;TECHBD_DEFAULT_DATALAKE_API_URL&quot;);
+    
+    if (!allowedUrlsConfig || String(allowedUrlsConfig).trim() === &quot;&quot;) {
+        throw &quot;TECHBD_DEFAULT_DATALAKE_API_URL is empty.&quot;;
+    }
+    allowedUrlsConfig = String(allowedUrlsConfig).trim();
+    
+    if (incomingHeader !== &quot;&quot;) {
+        var allowedUrls = allowedUrlsConfig.split(&quot;,&quot;);
+        var isAllowed = false;
+    
+        for (var i = 0; i &lt; allowedUrls.length; i++) {
+    
+            var allowedUrl = String(allowedUrls[i]).trim();
+            logger.info(
+                &quot;Comparing incoming=[&quot; +
+                incomingHeader +
+                &quot;] with allowed=[&quot; +
+                allowedUrl +
+                &quot;]&quot;
+            );
+            if (incomingHeader === allowedUrl) {
+                isAllowed = true;
+                break;
+            }
+        }
+        if (!isAllowed) {
+            logger.error(
+                &quot;Rejected DataLake API URL. Incoming: &quot; +
+                incomingHeader +
+                &quot;, Allowed URLs: &quot; +
+                allowedUrlsConfig
+            );
+            setErrorResponse(
+                400,
+                &quot;Invalid X-TechBD-DataLake-API-URL. Only approved DataLake URL is allowed.&quot;
+            );
+            throw &quot;SSRF validation failed&quot;;
+        }
+        datalakeApiUrl = incomingHeader;
+    
+    } else {
+        // Use first URL from whitelist as default
+    
+        datalakeApiUrl = String(
+            allowedUrlsConfig.split(&quot;,&quot;)[0]
+        ).trim();
+    
+    }
+    channelMap.put(&quot;DATALAKE_API_URL&quot;, datalakeApiUrl);
+
+    /********************************************
+        7 FETCH DEFAULT DATALAKE API URL (Plain text)
+        WITH HEADER OVERRIDE SUPPORT
+    ********************************************/
+
+        // First, check if the header override is provided
+        var headerDataLakeApiUrl = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-DataLake-API-URL&apos;);
+        
+        if (headerDataLakeApiUrl &amp;&amp; String(headerDataLakeApiUrl).trim() !== &quot;&quot;) {
+            // Header provided - use it as override
+            headerDataLakeApiUrl = headerDataLakeApiUrl.trim();
+            channelMap.put(&quot;DATALAKE_API_URL&quot;, headerDataLakeApiUrl);
+            
+        } 
+
+    /********************************************
+        8 FETCH DATA LEDGER  DATA_LEDGER_TRACKING (Plain text)
+    ********************************************/
+    try {
+        var dataLedgerTracking = LookupHelper.get(&quot;Config&quot;, &quot;DATA_LEDGER_TRACKING&quot;);
+        
+        channelMap.put(&quot;DATA_LEDGER_TRACKING&quot;, dataLedgerTracking);
+        globalMap.put(&quot;DATA_LEDGER_TRACKING&quot;, dataLedgerTracking);
+    
+    } catch (e) {
+        logger.error(&quot;❌ Error processing DataLedger Lookup Manager(config): &quot; + e.message);
+    }
+
+    /********************************************
+        DONE
+    ********************************************/
+
+    var requestedPath = sourceMap.get(&apos;contextPath&apos;);
+    if (requestedPath == &quot;/&quot;) {
+        return;
+    }
+
+
+
+    // Initialize missing headers array
+    var missingHeaders = [];
+
+    // Helper to check and store missing header
+    function checkRequiredHeader(headerName, displayName, storeInMap, mapKey) {
+        var value = $(&apos;headers&apos;).getHeader(headerName);
+        
+        if (value == null || String(value).trim() === &quot;&quot;) {
+            missingHeaders.push(&quot;Missing required header &quot; + displayName);
+        } else if (storeInMap) {
+            channelMap.put(mapKey || headerName, value);
+        }
+
+        return value;
+    }
+
+    ///////////////////////////////////////////////////////////////////////////
+    // Access the required header values using getHeader method
+    // Mandatory: X-TechBD-Tenant-ID
+    checkRequiredHeader(&apos;X-TechBD-Tenant-ID&apos;, &apos;X-TechBD-Tenant-ID&apos;, true, &apos;tenantId&apos;);
+
+    // Retrieve the Content-Type header
+    var contentType = $(&apos;headers&apos;).getHeader(&apos;Content-Type&apos;);
+    // Check if the Content-Type is &apos;multipart/form-data&apos; and contains a boundary
+    if (!contentType || !contentType.startsWith(&apos;multipart/form-data&apos;) /*|| !contentType.includes(&apos;boundary=&apos;)*/) {
+        missingHeaders.push(&quot;Content-Type must be &apos;multipart/form-data&apos; with boundary details&quot;);
+    }
+
+    // Get User-Agent header to set at HTTP Writer not to show &apos;Mirth connect&apos; as Agent at the application side.
+    var userAgent = $(&apos;headers&apos;).getHeader(&apos;User-Agent&apos;);
+    channelMap.put(&apos;userAgent&apos;, userAgent);
+
+    var severityLevel = String($(&apos;headers&apos;).getHeader(&apos;X-TechBD-Validation-Severity-Level&apos;) || &quot;&quot;).trim();
+    channelMap.put(&apos;SeverityLevel&apos;, severityLevel || &quot;error&quot;);
+
+    channelMap.put(&apos;uri&apos;, sourceMap.get(&apos;uri&apos;));
+    channelMap.put(&apos;contextPath&apos;, sourceMap.get(&apos;contextPath&apos;));
+    setBaseFhirURL();
+
+    //** Get CIN, NPI and TIN from headers for CCDA FHIR Bundle - Required for FHIR Bundle conversion only**//
+    if (requestedPath == &quot;/ccda/Bundle/&quot; || requestedPath == &quot;/ccda/Bundle&quot;) {
+        //1.CIN
+        checkRequiredHeader(&apos;X-TechBD-CIN&apos;, &apos;X-TechBD-CIN&apos;, true, &apos;patientCIN&apos;);
+        
+        //2.NPI
+        var organizationNPI = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-OrgNPI&apos;);
+        
+        //3.TIN
+        var organizationTIN = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-OrgTIN&apos;);
+        
+        // Check if both are missing — only then it&apos;s an error
+        if ((organizationNPI == null || String(organizationNPI).trim() === &quot;&quot;) &amp;&amp;
+            (organizationTIN == null || String(organizationTIN).trim() === &quot;&quot;)) {
+            missingHeaders.push(&quot;Missing required header X-TechBD-OrgNPI and X-TechBD-OrgTIN. One is mandatory.&quot;);
+        } else {
+            if (organizationNPI &amp;&amp; String(organizationNPI).trim() !== &quot;&quot;) {
+                channelMap.put(&apos;organizationNPI&apos;, organizationNPI);
+            }
+            if (organizationTIN &amp;&amp; String(organizationTIN).trim() !== &quot;&quot;) {
+                channelMap.put(&apos;organizationTIN&apos;, organizationTIN);
+            }
+        }
+        
+        //4. Facility Code
+        checkRequiredHeader(&apos;X-TechBD-Facility-ID&apos;, &apos;X-TechBD-Facility-ID&apos;, true, &apos;facilityID&apos;);
+
+        //5. Encounter Type
+        checkRequiredHeader(&apos;X-TechBD-Encounter-Type&apos;, &apos;X-TechBD-Encounter-Type&apos;, true, &apos;encounterType&apos;);
+
+        //6.Screening code (used for Grouper resource) for Epic CCD files
+        var screeningCode = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Screening-Code&apos;);	
+        
+        if (screeningCode &amp;&amp; String(screeningCode).trim() !== &quot;&quot;) {
+            channelMap.put(&apos;X-TechBD-Screening-Code&apos;, screeningCode);
+            channelMap.put(&apos;screeningCode&apos;, screeningCode);
+        }
+
+        //7.Part 2 Data Flagging 
+        var part2DataFlag = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Part2&apos;);	
+        if (part2DataFlag &amp;&amp; String(part2DataFlag).trim() !== &quot;&quot;) {
+            channelMap.put(&apos;X-TechBD-Part2&apos;, part2DataFlag);
+            channelMap.put(&apos;XTechBDPart2&apos;, part2DataFlag);
+        }
+        // 8. OMH Flagging
+        var OMHFlag = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-OMH&apos;);
+        if (OMHFlag &amp;&amp; String(OMHFlag).trim() !== &quot;&quot;) {
+            channelMap.put(&apos;X-TechBD-OMH&apos;, OMHFlag);
+            channelMap.put(&apos;XTechBDOMH&apos;, OMHFlag);
+        }
+        
+        // 9. OPWDD Flagging
+        var OPWDDFlag = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-OPWDD&apos;);
+        if (OPWDDFlag &amp;&amp; String(OPWDDFlag).trim() !== &quot;&quot;) {
+            channelMap.put(&apos;X-TechBD-OPWDD&apos;, OPWDDFlag);
+            channelMap.put(&apos;XTechBDOPWDD&apos;, OPWDDFlag);
+        }
+    }
+    
+    // If any missing headers were found, throw a single error
+    if (missingHeaders.length &gt; 0) {
+        var errorMessage = &quot;Bad Request: &quot; + missingHeaders.join(&quot;; &quot;);
+        logger.error(errorMessage);
+        setErrorResponse(400, errorMessage);
+        throw errorMessage;
+    }
+
+    /////
+    // Parse the incoming request (assumes multipart form data)
+    var rawData = connectorMessage.getRawData();
+    // Check if rawData is empty
+    if (!rawData || rawData.trim().length == 0 || rawData.trim() == &apos;&apos;) {
+        errorMessage = &quot;Uploaded file is empty or missing.&quot;;
+        setErrorResponse(400, errorMessage);
+        throw errorMessage;
+    }
+
+
+    // -----------------------------------------------------
+    // Multiple multipart / multiple file validation
+    // -----------------------------------------------------
+    var partMatches = rawData.match(/Content-Disposition:/g) || [];
+    var fileMatches = rawData.match(/filename=&quot;/g) || [];
+
+    // if more than one multipart input
+    if (partMatches.length &gt; 1) {
+        var errorMessage = &quot;Multiple files detected in upload. Only one file is allowed.&quot;;
+        setErrorResponse(400, errorMessage);
+        throw errorMessage;
+    }
+
+    // if more than one file
+    if (fileMatches.length &gt; 1) {
+        var errorMessage = &quot;Multiple files detected in upload. Only one file is allowed.&quot;;
+        setErrorResponse(400, errorMessage);
+        throw errorMessage;
+    }
+
+    // Parse the rawData as multipart form data
+    var boundary = rawData.split(&quot;\r\n&quot;)[0];
+    var parts = rawData.split(boundary);
+
+
+    //------------------------------------------------------------------------------------
+    //Check the file type, only .xml and .txt allowed
+    var filename = null;
+    var filenameMatch = rawData.match(/filename=&quot;([^&quot;]+)&quot;/); // Use regex to extract the filename from the Content-Disposition line
+
+    if (filenameMatch &amp;&amp; filenameMatch.length &gt; 1) {
+        filename = filenameMatch[1];
+        channelMap.put(&apos;filename&apos;, filename);
+
+        //var extensionMatch = filename.match(/\.([0-9a-z]+)(?=[?#])?/i);
+        var extensionMatch = filename.match(/\.([0-9a-z]+)$/i);
+        var extension = extensionMatch ? extensionMatch[1].toLowerCase().trim() : null;
+
+        if (extension !== &quot;xml&quot; &amp;&amp; extension !== &quot;txt&quot;) {
+        var errorMessage = &quot;Unsupported file extension: &quot; + extension + &quot;. Only .xml and .txt are allowed.&quot;;
+        setErrorResponse(400, errorMessage); // Set the HTTP response status to 400 (Bad Request)
+            throw errorMessage; // Stop further processing by throwing an exception
+        }
+    } else {
+        logger.warn(&quot;Filename not found in message content.&quot;);
+        errorMessage = &quot;Uploaded file is empty or missing.&quot;;
+        setErrorResponse(400, errorMessage);
+        throw errorMessage;
+    }
+
+    var xmlExtracted = extractClinicalDocument(rawData);
+    if (!xmlExtracted || xmlExtracted.trim().length == 0 || xmlExtracted.trim() == &apos;&apos;) {
+        errorMessage = &quot;Could not find ClinicalDocument boundaries in XML.&quot;;
+        throw errorMessage;
+    }
+
+    //////////////////////////////////////////////////////
+    // Read environment variables and set to global map //
+    //////////////////////////////////////////////////////
+
+    // Initialize missing environment variables array
+    var missingEnvVars = [];
+
+    // get the key from Lookup Manager
+    var fhirBundleSubmissionApiUrl = LookupHelper.get(&quot;Config&quot;, &quot;MC_FHIR_BUNDLE_SUBMISSION_API_URL&quot;).trim();
+
+        if (!fhirBundleSubmissionApiUrl || fhirBundleSubmissionApiUrl.trim() === &quot;&quot;) {
+            missingEnvVars.push(&quot;Lookup Manager configuration for MC_FHIR_BUNDLE_SUBMISSION_API_URL returned empty value&quot;);
+        } else {
+            // 3️⃣ Store real value for later use
+            channelMap.put(&apos;fhirBundleSubmissionApiUrl&apos;, fhirBundleSubmissionApiUrl);
+        }
+
+    // Fetch and check environment variable: MC_CCDA_SCHEMA_FOLDER
+    var ccdaSchemaFolder = LookupHelper.get(&quot;Config&quot;, &quot;MC_CCDA_SCHEMA_FOLDER&quot;);
+    if (ccdaSchemaFolder != null) {
+        channelMap.put(&apos;ccdaSchemaFolder&apos;, ccdaSchemaFolder);
+        channelMap.put(&apos;xsdFilePath&apos;, ccdaSchemaFolder + &apos;/CDA.xsd&apos;);
+    } else {
+        missingEnvVars.push(&quot;MC_CCDA_SCHEMA_FOLDER is not set&quot;);
+    }
+
+    // If any env vars are missing, throw a single error
+    if (missingEnvVars.length &gt; 0) {
+        var errorMessage = &quot;Server Error: &quot; + missingEnvVars.join(&quot;; &quot;);
+        logger.error(errorMessage);
+        setErrorResponse(500, errorMessage); // Internal Server Error
+        throw errorMessage;
+    }
 }
 
 ///////////////////////////////////////////
@@ -1167,7 +1202,7 @@ function isCureMD(xmlDoc) {
         var documentId = xmlDoc.*::id[0];
         if (documentId &amp;&amp; documentId.@root) {
             var root = documentId.@root.toString().trim();
-            logger.info(&quot;ClinicalDocument id root: &quot; + root);
+            //logger.info(&quot;ClinicalDocument id root: &quot; + root);
             return (root == &quot;2.16.840.1.113883.3.669&quot; || root.indexOf(&quot;2.16.840.1.113883.3.669.&quot;) === 0);
         }
         return false;
@@ -1223,7 +1258,7 @@ function getManufacturerModelName(xmlData) {
 			    	ehrVendor = &quot;Athenahealth&quot;;
 			    	cdaPhiFilterXsltPath = ccdaSchemaFolder + &quot;/cda-phi-filter-athenahealth.xslt&quot;;
 				cdaFhirBundleXsltPath = ccdaSchemaFolder + &quot;/cda-fhir-bundle-athenahealth.xslt&quot;;
-} else if (isCureMD(xmlDoc)) {
+            } else if (isCureMD(xmlDoc)) {
 			    ehrVendor = &quot;CureMD&quot;;
 			    cdaPhiFilterXsltPath = ccdaSchemaFolder + &quot;/cda-phi-filter-curemd.xslt&quot;;
 			    cdaFhirBundleXsltPath = ccdaSchemaFolder + &quot;/cda-fhir-bundle-curemd.xslt&quot;;
@@ -1771,7 +1806,7 @@ function getObservationCategoryCodes(transformer, observations) {
     var units;               // observations the original code iterated over
     var nested = false;      // true: answers are the child observations of each unit (the unit is the parent)
 
-    logger.info(&quot;ehrVendor: &quot; + ehrVendor);
+    //logger.info(&quot;ehrVendor: &quot; + ehrVendor);
 
     // Select observations based on EHR vendor (unchanged)
     if (ehrVendor == &apos;Medent&apos; ||
@@ -1914,9 +1949,9 @@ function getObservationCategoryCodes(transformer, observations) {
         latestEffectiveTime === null ? &apos;&apos; : latestEffectiveTime
     );
 
-    logger.info(&quot;latest observation per code: &quot; + firstSeenCodes.join(&apos;,&apos;));
-    logger.info(&quot;categoryXml: &quot; + categoryXml);
-    logger.info(&quot;latestEffectiveTime: &quot; + latestEffectiveTime);
+    //logger.info(&quot;latest observation per code: &quot; + firstSeenCodes.join(&apos;,&apos;));
+    //logger.info(&quot;categoryXml: &quot; + categoryXml);
+    //logger.info(&quot;latestEffectiveTime: &quot; + latestEffectiveTime);
 
     return transformer;
 }
@@ -2104,7 +2139,7 @@ function setResourceIdParameters(transformer) {
 	}
 	
 	transformer.setParameter(&apos;organizationName&apos;, organizationName);
-	logger.info(&apos;organizationName : &apos; + organizationName);
+	//logger.info(&apos;organizationName : &apos; + organizationName);
 	
 	if (author != undefined &amp;&amp; author.toString().trim() != &quot;&quot;) {
 	    transformer = generateSHA256Id(author, &quot;Author&quot;, &quot;organizationResourceId&quot;, transformer, organizationName);
@@ -2123,7 +2158,7 @@ function setResourceIdParameters(transformer) {
 	         logger.error(&quot;Questionnaire resource not found in the XML.&quot;);
 	     }	
 	     }
-	
+
 	transformer.setParameter(&apos;patient-MRN&apos;, channelMap.get(&apos;Patient-MRN&apos;));
 	
 	// Extract `sexualOrientation`
@@ -2372,7 +2407,7 @@ function setResourceIdParameters(transformer) {
             componentOf.*::encompassingEncounter[0].*::location.length() &gt; 0 &amp;&amp;
             componentOf.*::encompassingEncounter[0].*::location[0].*::healthCareFacility.length() &gt; 0
           ) {
-	    		logger.info(&quot;Found healthCareFacility&quot;);
+	    		//logger.info(&quot;Found healthCareFacility&quot;);
 	    		var healthCareFacility = componentOf.*::encompassingEncounter.*::location[0].*::healthCareFacility;
 			if (healthCareFacility.*::location.length() &gt; 0) {
 			    location = healthCareFacility.*::location[0];
@@ -2765,11 +2800,197 @@ function validateMandatoryFields() {
 }</script>
         </com.mirth.connect.plugins.javascriptstep.JavaScriptStep>
         <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.9.0">
-          <name>API endpoint processing</name>
+          <name>CCDA Processing Functions</name>
           <sequenceNumber>5</sequenceNumber>
           <enabled>true</enabled>
-          <script>///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-var requestedPath = sourceMap.get(&apos;contextPath&apos;);
+          <script>function validate_ccda_payload_xml(ccdaXml, interactionId, tenantId, requestedPath) {
+    /* -------------------------------------------------
+     * 1. Parse XML safely
+     * ------------------------------------------------- */
+    var sourceXml;
+    try {
+        //ccdaXml = new XML(msg);
+        sourceXml = ccdaXml.toXMLString();
+
+        if (!sourceXml || sourceXml.length === 0) {
+            failAndExit(
+                &quot;No XML data received in the request.&quot;,
+                &quot;invalid&quot;, &quot;error&quot;,
+                interactionId, tenantId, requestedPath
+            );
+        }
+    } catch (e) {
+        failAndExit(
+            &quot;XML structure validation failed. &quot; + e.message,
+            &quot;invalid&quot;, &quot;error&quot;,
+            interactionId, tenantId, requestedPath
+        );
+    }
+
+    /* -------------------------------------------------
+     * 2. Pre-processing
+     * ------------------------------------------------- */
+    sourceXml = sourceXml
+        .replace(/X-SDOH-FLO-1570000066-Patient unable to answer/g, &quot;X-SDOH-FLO-1570000066-Patient-unable-to-answer&quot;)
+        .replace(/X-SDOH-FLO-1570000066-Patient declined/g, &quot;X-SDOH-FLO-1570000066-Patient-declined&quot;);
+
+    validateLowHighDates(sourceXml);
+    getManufacturerModelName(sourceXml); // Get the ehrVendor from manufacturerModelName/softwareName
+    getConsentResourceStatus(sourceXml); // Check the existence of Consent section in the CCDA xml file and set the header variable &apos;X-TechBD-Elaboration&apos;
+
+    /* -------------------------------------------------
+     * 3. PHI Filter
+     * ------------------------------------------------- */
+    var phiFilteredXml;
+    try {
+        phiFilteredXml = applyPhiFilter(sourceXml);
+        channelMap.put(&apos;phi_filtered_ccd&apos;, phiFilteredXml);
+        
+    } catch (e) {
+        failAndExit(
+            &quot;CCD XML PHI filtering failed. &quot; + e.message,
+            &quot;invalid&quot;, &quot;error&quot;,
+            interactionId, tenantId, requestedPath
+        );
+    }
+
+    /* -------------------------------------------------
+     * 4. XSD Validation
+     * ------------------------------------------------- */
+    try {
+        validateAgainstXsd(phiFilteredXml);
+        logger.info(&quot;CCD XML is valid according to the XSD.&quot;);
+    } catch (e) {
+	    var errorMessage = buildValidationErrorMessage(&quot;CCD XML validation failed.&quot;, e);
+        failAndExit(
+             errorMessage,
+            &quot;invalid&quot;, &quot;error&quot;,
+            interactionId, tenantId, requestedPath
+        );
+
+        //*********** DATA LEDGER ***************
+        saveDataLedgerSync(interactionId, &quot;sent&quot;, &quot;Invalid - CCD Conversion Failed&quot;);
+	    //*********** DATA LEDGER ***************
+    }
+
+    /* -------------------------------------------------
+     * 5. Mandatory Field Validation (FHIR / SHIN-NY)
+     * ------------------------------------------------- */
+    var mandatoryErrors = validateMandatoryFields(phiFilteredXml);
+    if (mandatoryErrors &amp;&amp; mandatoryErrors.length &gt; 0) {
+        failAndExit(&quot;The following fields are mandatory as per FHIR. \n\n- &quot; + mandatoryErrors.join(&quot;\n- &quot;),
+            &quot;invalid&quot;, &quot;error&quot;,
+            interactionId, tenantId, requestedPath
+        );
+
+        //*********** DATA LEDGER ***************
+        saveDataLedgerSync(interactionId, &quot;sent&quot;, &quot;Invalid - CCD Conversion Failed&quot;);
+        //*********** DATA LEDGER ***************
+    }
+
+    /* -------------------------------------------------
+     * 6. Save Validation Result
+     * ------------------------------------------------- */
+    var successResponse = getJsonInvalidOperationOutcome(
+        &quot;The CCDA XML passed structural (XSD) validation, and all mandatory field validations were successful.&quot;,
+        &quot;informational&quot;,
+        &quot;information&quot;
+    );
+    saveCcdaPayload(interactionId, tenantId, requestedPath, successResponse, &quot;saveValidationSuccess&quot;);
+    return true;
+}
+
+function convert_to_fhir(phiFilteredXml, ccdaXml, interactionId, tenantId, requestedPath) {
+    if (phiFilteredXml == null) {
+        var phi_filtered_ccd = phiFilteredXml; //channelMap.get(&apos;phi_filtered_ccd&apos;); //When the ccd is validated, it stores in the channel map
+        if (phi_filtered_ccd == null || phi_filtered_ccd == &quot;&quot;)
+        {
+            /* -------------------------------------------------
+            * 1. Parse XML safely
+            * ------------------------------------------------- */
+            var sourceXml;
+            try {
+                //ccdaXml = new XML(msg);
+                sourceXml = ccdaXml.toXMLString();
+            } catch (e) {
+                logger.error(&quot;XML structure validation failed. &quot; + e.message);
+            }
+            
+            /* -------------------------------------------------
+            * 2. Pre-processing
+            * ------------------------------------------------- */
+            sourceXml = sourceXml
+                .replace(/X-SDOH-FLO-1570000066-Patient unable to answer/g, &quot;X-SDOH-FLO-1570000066-Patient-unable-to-answer&quot;)
+                .replace(/X-SDOH-FLO-1570000066-Patient declined/g, &quot;X-SDOH-FLO-1570000066-Patient-declined&quot;);
+
+            validateLowHighDates(sourceXml);
+            getManufacturerModelName(sourceXml); // Get the ehrVendor from manufacturerModelName/softwareName
+            getConsentResourceStatus(sourceXml); // Check the existence of Consent section in the CCDA xml file and set the header variable &apos;X-TechBD-Elaboration&apos;
+
+            /* -------------------------------------------------
+            * 3. PHI Filter
+            * ------------------------------------------------- */
+            try {
+                phi_filtered_ccd = applyPhiFilter(sourceXml);
+                channelMap.put(&apos;phi_filtered_ccd&apos;, phi_filtered_ccd);
+                
+            } catch (e) {
+                logger.error(&quot;PHI Filtered XML creation failed. &quot; + e.message);
+            }
+
+            /* -------------------------------------------------
+            * 4. XSD Validation
+            * ------------------------------------------------- */
+            try {
+                validateAgainstXsd(phiFilteredXml);
+                logger.info(&quot;CCD XML is valid according to the XSD.&quot;);
+            } catch (e) {
+                var errorMessage = buildValidationErrorMessage(&quot;CCD XML validation failed.&quot;, e);
+                logger.error(&quot;CCD XML validation failed. &quot; + e.message);
+            }
+
+            /* -------------------------------------------------
+            * 5. Mandatory Field Validation (FHIR / SHIN-NY)
+            * ------------------------------------------------- */
+            var mandatoryErrors = validateMandatoryFields(phiFilteredXml);
+            if (mandatoryErrors &amp;&amp; mandatoryErrors.length &gt; 0) {
+                logger.error(&quot;Mandatory Field Validation failed. The following fields are mandatory as per FHIR. \n\n- &quot; + mandatoryErrors.join(&quot;\n- &quot;));
+            }
+        }
+    }
+    else {
+        phi_filtered_ccd = phiFilteredXml;
+    }
+
+    /* -------------------------------------------------
+     * 7. CCDA → FHIR Bundle Conversion
+     * ------------------------------------------------- */
+    var cleanedJsonString;
+    try {
+        cleanedJsonString = convertCcdaToFhirBundle(phi_filtered_ccd);
+    } catch (e) {        
+        failAndExit(
+            &quot;CCD to FHIR conversion failed. &quot; + e.message,
+            &quot;exception&quot;, &quot;error&quot;,
+            interactionId, tenantId, requestedPath, &quot;saveConversionFailed&quot;
+        );
+        return false;
+    }
+
+    /* -------------------------------------------------
+     * 8. Save Fhir bundle + Respond
+     * ------------------------------------------------- */
+    saveCcdaPayload(interactionId, tenantId, requestedPath, cleanedJsonString, &quot;saveConversionSuccess&quot;);
+        
+	channelMap.put(&apos;jsonResult&apos;, cleanedJsonString);
+    return true;
+}</script>
+        </com.mirth.connect.plugins.javascriptstep.JavaScriptStep>
+        <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.9.0">
+          <name>API endpoint processing</name>
+          <sequenceNumber>6</sequenceNumber>
+          <enabled>true</enabled>
+          <script>var requestedPath = sourceMap.get(&apos;contextPath&apos;);
 
 channelMap.put(&quot;requestUri&quot;, requestedPath);
 
@@ -2794,7 +3015,6 @@ if (requestedPath == &quot;/ccda/Bundle/$validate/&quot; ||
     var ccdaXml;
     var sourceXml;
 
-    //try {
 	try {
         ccdaXml = new XML(msg);
         sourceXml = ccdaXml.toXMLString();
@@ -2805,17 +3025,17 @@ if (requestedPath == &quot;/ccda/Bundle/$validate/&quot; ||
                 interactionId, tenantId, requestedPath
             );
         }
-    	} catch (e) {
+    } catch (e) {
         failAndExit(
             &quot;XML structure validation failed. &quot; + e.message,
             &quot;invalid&quot;, &quot;error&quot;,
             interactionId, tenantId, requestedPath
         );
-    	}
+    }
 
 	// -----------------------------------
-    	// 2. Pre-processing
-    	// -----------------------------------
+    // 2. Pre-processing
+    // -----------------------------------
 	//Replace the space in between &quot;X-SDOH-FLO-1570000066-Patient unable to answer&quot; with hiphen
 	sourceXml = sourceXml
         .replace(/X-SDOH-FLO-1570000066-Patient unable to answer/g, &quot;X-SDOH-FLO-1570000066-Patient-unable-to-answer&quot;)
@@ -2825,103 +3045,71 @@ if (requestedPath == &quot;/ccda/Bundle/$validate/&quot; ||
 	getManufacturerModelName(sourceXml); //Check Manufacturer Model Name and set Vender
 	
 	// -----------------------------------
-    	// 3. PHI Filter
-    	// -----------------------------------
-    	var phiFilteredXml;
-    	try {
+    // 3. PHI Filter
+    // -----------------------------------
+    var phiFilteredXml;
+    try {
         phiFilteredXml = applyPhiFilter(sourceXml);
         channelMap.put(&apos;phi_filtered_ccd&apos;, phiFilteredXml);
-    	} catch (e) {
+    } catch (e) {
         failAndExit(
             &quot;CCD XML PHI filtering failed. &quot; + e.message,
             &quot;invalid&quot;, &quot;error&quot;,
             interactionId, tenantId, requestedPath
         );
-    	}
+    }
 
-    	// -----------------------------------
-    	// 4. XSD Validation
-    	// -----------------------------------
-    	try {
+    // -----------------------------------
+    // 4. XSD Validation
+    // -----------------------------------
+    try {
 		validateAgainstXsd(phiFilteredXml);
         logger.info(&quot;CCD XML is valid according to the XSD.&quot;);
-    	} catch (e) {
-	var errorMessage = buildValidationErrorMessage(&quot;CCD XML validation failed.&quot;, e);
+    } catch (e) {
+        var errorMessage = buildValidationErrorMessage(&quot;CCD XML validation failed.&quot;, e);
         failAndExit(
             errorMessage,
             &quot;invalid&quot;, &quot;error&quot;,
             interactionId, tenantId, requestedPath
         );
-    	}
+    }
 
-    	// -----------------------------------
-    	// 5. Mandatory fields Validation
-    	// -----------------------------------
-    	var mandatoryErrors = validateMandatoryFields(phiFilteredXml);
-     if (mandatoryErrors &amp;&amp; mandatoryErrors.length &gt; 0) {
+    // -----------------------------------
+    // 5. Mandatory fields Validation
+    // -----------------------------------
+    var mandatoryErrors = validateMandatoryFields(phiFilteredXml);
+    if (mandatoryErrors &amp;&amp; mandatoryErrors.length &gt; 0) {
         failAndExit(&quot;The following fields are mandatory as per FHIR. \n\n- &quot; + mandatoryErrors.join(&quot;\n- &quot;),
             &quot;invalid&quot;, &quot;error&quot;,
             interactionId, tenantId, requestedPath
         );
-     }
+    }
 
 	// -----------------------------------
-    	// 6. SUCCESS
-    	// -----------------------------------
-    	var successResponse = getJsonInvalidOperationOutcome(
+    // 6. SUCCESS
+    // -----------------------------------
+    var successResponse = getJsonInvalidOperationOutcome(
         &quot;The CCDA XML passed structural (XSD) validation, and all mandatory field validations were successful.&quot;,
         &quot;informational&quot;,
         &quot;information&quot;
-    	);
-		responseMap.put(&apos;status&apos;, &apos;200&apos;);
-    	responseMap.put(&apos;finalResponse&apos;, JSON.stringify(successResponse));
-    	saveCcdaPayload(interactionId, tenantId, requestedPath, successResponse, &quot;saveValidationSuccess&quot;);
+    );
+    responseMap.put(&apos;status&apos;, &apos;200&apos;);
+    responseMap.put(&apos;finalResponse&apos;, JSON.stringify(successResponse));
+    saveCcdaPayload(interactionId, tenantId, requestedPath, successResponse, &quot;saveValidationSuccess&quot;);
 
-    	return &apos;dest_bundle_validate&apos;;
-
+    return &apos;dest_bundle_validate&apos;;
 }
 
 else if (requestedPath == &quot;/ccda/Bundle&quot; || requestedPath == &quot;/ccda/Bundle/&quot;) {
 
 	channelMap.put(&quot;endpoint&quot;, &quot;bundle&quot;);
 
-    	var interactionId = channelMap.get(&apos;interactionId&apos;);
-    	var tenantId = channelMap.get(&apos;tenantId&apos;);
+    var interactionId = channelMap.get(&apos;interactionId&apos;);
+    var tenantId = channelMap.get(&apos;tenantId&apos;);
     	
-
 	//*********** DATA LEDGER ***************
-	    var randomSuffix = Math.floor(Math.random() * 10000);
-	    channelMap.put(&apos;uri&apos;, sourceMap.get(&apos;uri&apos;));
-	    // Generate current timestamp in ISO format with microsecond precision
-	    var currentTimestampBegin = new Date().toISOString().replace(/\.(\d{3})Z$/, function(match, millis) {
-		    // Add 3 more random digits to simulate microseconds
-		    var micros = millis + (Math.floor(Math.random() * 1000)).toString().padStart(3, &apos;0&apos;);
-		    return &apos;.&apos; + micros + &apos;Z&apos;;
-	    });	
-	
-	    var payload = JSON.stringify({
-	        executedAt: currentTimestampBegin,
-	        actor: &quot;TechBD&quot;,
-	        action: &quot;received&quot;, 
-	        destination: &quot;TechBD&quot;,
-	        dataId: interactionId,
-	        payloadType: &quot;hrsnBundle&quot;
-	    });
-		
-		// Check if tracking is enabled
-		var trackingEnabled = LookupHelper.get(&quot;Config&quot;, &quot;DATA_LEDGER_TRACKING&quot;);
-
-		if (trackingEnabled != null &amp;&amp; trackingEnabled.toLowerCase() == &quot;true&quot;) {
-		    try {
-		        sendDataLedgerSync(payload);
-		    } catch (e) {
-		        logger.error(&quot;Error occurred while sending data to Data Ledger: &quot; + e.message);
-		    }
-		} else {
-		    logger.info(&quot;DATA_LEDGER_TRACKING is not true; skipping Data Ledger sync.&quot;);
-		}
+    saveDataLedgerSync(interactionId, &quot;received&quot;, &quot;TechBD&quot;);	    
 	//*********** DATA LEDGER ***************
-
 
     /* -------------------------------------------------
      * 1. Parse XML safely
@@ -2980,41 +3168,16 @@ else if (requestedPath == &quot;/ccda/Bundle&quot; || requestedPath == &quot;/cc
         validateAgainstXsd(phiFilteredXml);
         logger.info(&quot;CCD XML is valid according to the XSD.&quot;);
     } catch (e) {
-	var errorMessage = buildValidationErrorMessage(&quot;CCD XML validation failed.&quot;, e);
+	    var errorMessage = buildValidationErrorMessage(&quot;CCD XML validation failed.&quot;, e);
         failAndExit(
              errorMessage,
             &quot;invalid&quot;, &quot;error&quot;,
             interactionId, tenantId, requestedPath
         );
 
-        		//*********** DATA LEDGER ***************
-        		saveDataLedgerSync(interactionId);
-	          /*var  currentTimestamEnd = new Date().toISOString().replace(/\.(\d{3})Z$/, function(match, millis) {
-				// Add 3 more random digits to simulate microseconds
-				var micros = millis + (Math.floor(Math.random() * 1000)).toString().padStart(3, &apos;0&apos;);
-				return &apos;.&apos; + micros + &apos;Z&apos;;
-			});
-			var payload = JSON.stringify({
-		        executedAt: currentTimestamEnd,
-		        actor: &quot;TechBD&quot;,
-		        action: &quot;sent&quot;, 
-		        destination: &quot;Invalid - CCD Conversion Failed&quot;,
-		        dataId: interactionId,
-		        payloadType: &quot;hrsnBundle&quot;
-		  	});		
-				
-			if (trackingEnabled != null &amp;&amp; trackingEnabled.toLowerCase() == &quot;true&quot;) {
-			    logger.info(&quot;data ledger api call -BEGIN sent&quot;);
-			   try {
-		        sendDataLedgerSync(payload);
-			    } catch (e) {
-			        logger.error(&quot;Error occurred while sending data to Data Ledger: &quot; + e.message);
-			    }
-			    logger.info(&quot;data ledger api call -END sent&quot;);
-			} else {
-			    logger.info(&quot;DATA_LEDGER_TRACKING is not true; skipping Data Ledger sync for sent.&quot;);
-			}*/
-			//*********** DATA LEDGER ***************
+        //*********** DATA LEDGER ***************
+        saveDataLedgerSync(interactionId, &quot;sent&quot;, &quot;Invalid - CCD Conversion Failed&quot;);
+	    //*********** DATA LEDGER ***************
     }
 
     /* -------------------------------------------------
@@ -3022,14 +3185,13 @@ else if (requestedPath == &quot;/ccda/Bundle&quot; || requestedPath == &quot;/cc
      * ------------------------------------------------- */
     var mandatoryErrors = validateMandatoryFields(phiFilteredXml);
     if (mandatoryErrors &amp;&amp; mandatoryErrors.length &gt; 0) {
-        //failAndExit(mandatoryErrors.join(&quot;\n&quot;),
         failAndExit(&quot;The following fields are mandatory as per FHIR. \n\n- &quot; + mandatoryErrors.join(&quot;\n- &quot;),
             &quot;invalid&quot;, &quot;error&quot;,
             interactionId, tenantId, requestedPath
         );
 
         //*********** DATA LEDGER ***************
-        saveDataLedgerSync(interactionId);
+        saveDataLedgerSync(interactionId, &quot;sent&quot;, &quot;Invalid - CCD Conversion Failed&quot;);
         //*********** DATA LEDGER ***************
     }
 
@@ -3053,27 +3215,241 @@ else if (requestedPath == &quot;/ccda/Bundle&quot; || requestedPath == &quot;/cc
         failAndExit(
             &quot;CCD to FHIR conversion failed. &quot; + e.message,
             &quot;exception&quot;, &quot;error&quot;,
-            interactionId, tenantId, requestedPath
+            interactionId, tenantId, requestedPath, &quot;saveConversionFailed&quot;
         );
     }
 
     /* -------------------------------------------------
      * 8. Save Fhir bundle + Respond
      * ------------------------------------------------- */
-    saveCcdaPayload(interactionId, tenantId, requestedPath,
-        cleanedJsonString, &quot;saveConversionSuccess&quot;);
+    saveCcdaPayload(interactionId, tenantId, requestedPath, cleanedJsonString, &quot;saveConversionSuccess&quot;);
         
 	channelMap.put(&apos;jsonResult&apos;, cleanedJsonString);
 	responseMap.put(&apos;status&apos;, &apos;200&apos;);
 	responseMap.put(&apos;finalResponse&apos;, JSON.stringify(cleanedJsonString));
-     return &apos;dest_bundle&apos;;
-}
-else {
+    return &apos;dest_bundle&apos;;
+
+} else if (!(requestedPath == &quot;/replay/ccda&quot; || requestedPath == &quot;/replay/ccda/&quot;)) {
     // Handle invalid paths  
     var errorMsg = &quot;Error processing XML file upload: &quot; + e.message;
     // Failure: Return an OperationOutcome JSON response for general errors
     responseMap.put(&apos;finalResponse&apos;, JSON.stringify(getJsonInvalidOperationOutcome(errorMsg, &quot;exception&quot;)));
     throw new Error(&quot;Invalid endpoint: &quot; + requestedPath);
+}</script>
+        </com.mirth.connect.plugins.javascriptstep.JavaScriptStep>
+        <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.9.0">
+          <name>Replay Endpoint Processing</name>
+          <sequenceNumber>7</sequenceNumber>
+          <enabled>true</enabled>
+          <script>var requestedPath = String(sourceMap.get(&apos;contextPath&apos;)).split(&quot;?&quot;)[0].replace(/\/$/, &quot;&quot;);
+
+/**
+    Gets the &apos;Original CCDA Payload&apos; text and its elaboration for an interaction.
+    @param  {text}  interaction_id - hub_interaction_id to be searched for
+    @return {Object}               - { ccda_payload_text: &quot;&lt;xml...&gt;&quot;, elaboration: {...} },
+                                     or null when no &apos;Original CCDA Payload&apos; row has text
+*/
+function replay_get_ccda_payload_for_replay(interaction_id) {
+    var logPrefix = &quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][replay_get_ccda_payload_for_replay]: &quot;;
+    var conn = null;
+    var stmt = null;
+    var rs = null;
+
+    try {
+        conn = globalChannelMap.get(&quot;DB_POOL&quot;).getConnection();
+        
+        var sql =
+            &quot;select ccda_payload_text, elaboration::text as elaboration &quot; +
+            &quot;from techbd_udi_ingress.replay_get_ccda_payload_for_replay(?::text)&quot;;
+
+        stmt = conn.prepareStatement(sql);
+        stmt.setString(1, String(interaction_id));
+        rs = stmt.executeQuery();
+
+        if (!rs.next()) {
+            return null;                               // no usable Original CCDA Payload row
+        }
+
+        var payloadText = rs.getString(&quot;ccda_payload_text&quot;);
+        var elabText    = rs.getString(&quot;elaboration&quot;);
+
+        var elaboration = null;
+        if (elabText != null) {
+            try { elaboration = JSON.parse(String(elabText)); }
+            catch (pe) { logger.error(logPrefix + &quot;elaboration is not valid JSON: &quot; + pe); }
+        }
+
+        return {
+            ccda_payload_text: (payloadText != null) ? String(payloadText) : null,
+            elaboration: elaboration
+        };
+
+    } catch (e) {
+        logger.error(logPrefix + &quot;Error executing function: &quot; + e);
+        throw e;
+    } finally {
+        if (rs != null) rs.close();
+        if (stmt != null) stmt.close();
+        if (conn != null) conn.close();
+    }
+}
+
+if (requestedPath == &quot;/replay/ccda/&quot; || requestedPath == &quot;/replay/ccda&quot;) {
+    channelMap.put(&quot;endpoint&quot;, &quot;replay&quot;);
+    // dest_replay (HTTP Sender) is accepted only when at least one valid FHIR bundle is generated in this replay
+    channelMap.put(&quot;fhirBundleGenerated&quot;, &quot;false&quot;);
+
+    var replayId  = generateUuid().toString();
+    channelMap.put(&quot;replayID&quot;, replayId);
+    var rLog      = &quot;[CHANNEL: &quot; + channelName + &quot;][CCDA REPLAY &quot; + replayId + &quot;] &quot;;
+    var startDate = channelMap.get(&quot;startDate&quot;);
+    var endDate   = channelMap.get(&quot;endDate&quot;);
+    var tenantId  = channelMap.get(&quot;tenantId&quot;);
+    var tenantFilter = (tenantId == null || String(tenantId).trim() === &quot;&quot;) ? null : String(tenantId).trim();
+    var headerInteractionID = channelMap.get(&quot;interactionId&quot;); 
+    var interactionIDFilter = (headerInteractionID == null || String(headerInteractionID).trim() === &quot;&quot;) ? null : String(headerInteractionID).trim();
+
+    // 1. Get all the CCDA records with missing natures
+    try {
+        var result = replay_getBundlesWithMissingNatures(&apos;CCDA&apos;, String(startDate), String(endDate), tenantFilter, &apos;CCDA&apos;, interactionIDFilter);
+        var bundleList = (result != null &amp;&amp; result.bundles != null) ? result.bundles : [];
+
+    } catch (e) {
+        logger.error(rLog + &quot; replay_getBundlesWithMissingNatures failed: &quot; + e);
+        throw e;
+    }
+
+    var total = bundleList.length;
+    var succeeded = 0;
+    var failed = 0;
+    var fhirBundlesGenerated = 0;
+
+    if (total == 0) {
+        var emptyResponse = {
+            replay_id: replayId,
+            total_bundles: 0,
+            message: &quot;No bundles to replay during this period.&quot;
+        };
+        responseMap.put(&quot;finalResponse&quot;, JSON.stringify(emptyResponse));
+
+    } else {
+        // 2. Process every bundle in the main thread (no Thread/Runnable)        
+        for (var i = 0; i &lt; total; i++) {                        
+            var ccda_bundle         = bundleList[i];  // each element IS the bundle object	
+            var bundle_id           = ccda_bundle.bundle_id;
+            var tenant_id           = ccda_bundle.tenant_id;
+            var tenant_name         = ccda_bundle.tenant_name;
+            var hub_interaction_id  = ccda_bundle.hub_interaction_id;
+            var bundleUri           = ccda_bundle.uri || &quot;/ccda/Bundle/&quot;;      // keep the original uri on the rows we save
+            //var ccda_payload_text   = ccda_bundle.ccda_payload_text;
+            var missing_natures     = ccda_bundle.missing_natures || [];
+            var ehrVendor           = ccda_bundle.ccda_authoring_device;
+            var fileName            = ccda_bundle.file_name;
+            var status              = &quot;Success&quot;;
+            var errorMessage        = &quot;&quot;;
+            //var newOFPDetails       = null;
+            var replayedNatures     = [];     // natures replayed successfully for this bundle
+            channelMap.remove(&quot;jsonResult&quot;);  // never carry the previous bundle&apos;s FHIR bundle over
+            channelMap.remove(&quot;phi_filtered_ccd&quot;);  // never carry the previous bundle&apos;s phi_filtered_ccd over
+            channelMap.put(&apos;interactionId&apos;, hub_interaction_id);
+
+            try {
+                logger.info(rLog + &quot;Processing interaction &quot; + hub_interaction_id + &quot;, missing natures: &quot; + JSON.stringify(missing_natures));
+
+                var ccdaDetails = replay_get_ccda_payload_for_replay(hub_interaction_id);
+                if (ccdaDetails == null
+                    || ccdaDetails.ccda_payload_text == null
+                    || String(ccdaDetails.ccda_payload_text).trim() === &quot;&quot;) {
+                    throw &quot;The &apos;Original CCDA Payload&apos; text is missing, so this interaction cannot be replayed&quot;;
+                }
+                var ccda_payload_text = ccdaDetails.ccda_payload_text;
+                var ccdaXml = new XML(ccda_payload_text);
+
+                // replay_restore_request_context() reads bundle.elaboration, which the discovery query does not return for CCDA
+                ccda_bundle.elaboration = ccdaDetails.elaboration;
+                replay_restore_request_context(ccda_bundle);
+                channelMap.put(&apos;ehrVendor&apos;, ehrVendor);
+                channelMap.put(&apos;filename&apos;, fileName);
+
+                // 1. CCDA Validation Result
+                //    If &apos;CCDA Validation Result&apos; is missing, validate the ccda_payload_text. Then save the nature.
+                //    - replayedNatures gets the nature whenever the validation was performed (success OR failure),
+                //      because a &apos;CCDA Validation Result&apos; row is saved either way.
+                //    - validationSucceeded is true only for VALIDATION_SUCCESS and decides whether to convert.
+                var validationSucceeded = false;
+
+                if (missing_natures.indexOf(&quot;CCDA Validation Result&quot;) !== -1) {
+                    try {
+                        validationSucceeded = (validate_ccda_payload_xml(ccdaXml, hub_interaction_id, tenant_name, bundleUri) === true);
+                        
+                    } catch (validationError) {
+                        validationSucceeded = false;
+                        status = &quot;Failed&quot;;
+                        errorMessage = validationError.message ? String(validationError.message) : String(validationError);
+                        
+                        //*********** DATA LEDGER ***************
+                        saveDataLedgerSync(interactionId, &quot;sent&quot;, &quot;Invalid - CCD Conversion Failed&quot;);
+                        //*********** DATA LEDGER ***************
+                    }
+                    replayedNatures.push(&quot;CCDA Validation Result&quot;);    // validated, whatever the result
+
+                } else {
+                    // a validation result already exists; the discovery query excludes interactions
+                    // whose validation FAILED, so an existing result here is a success
+                    validationSucceeded = true;
+                }
+
+                // 2. Converted to FHIR
+                //    If &apos;Converted to FHIR&apos; is missing AND the validation succeeded, convert the payload to FHIR, then save the nature.
+                if (missing_natures.indexOf(&quot;Converted to FHIR&quot;) !== -1) {
+                    if (validationSucceeded) {
+                        var isConvertedToFhir = convert_to_fhir(null, ccdaXml, hub_interaction_id, tenant_name, bundleUri);
+                        var jsonResult = channelMap.get(&quot;jsonResult&quot;);    // set by convert_to_fhir only when a bundle was produced
+
+                        if (isConvertedToFhir &amp;&amp; jsonResult != null &amp;&amp; String(jsonResult).trim() !== &quot;&quot;) {
+                            replayedNatures.push(&quot;Converted to FHIR&quot;);
+                            fhirBundlesGenerated++;
+                            channelMap.put(&quot;fhirBundleGenerated&quot;, &quot;true&quot;);
+                        }
+                    } else {
+                        logger.info(rLog + &quot;Skipping &apos;Converted to FHIR&apos; for &quot; + hub_interaction_id + &quot;: validation was not successful.&quot;);
+                    }
+                }
+
+            } catch (e) {
+                status = &quot;Failed&quot;;
+                if (e.javaException) { errorMessage = String(e.javaException.getMessage()); }
+                else if (e.message)  { errorMessage = String(e.message); }
+                else                 { errorMessage = String(e); }
+                logger.error(rLog + &quot;Replay failed for &quot; + hub_interaction_id + &quot;: &quot; + errorMessage);
+
+            } finally {
+                // Save the bundle details with the natures replayed successfully into the missing_bundles_replay_details table and update the replay_on and replay_status columns of sat_fhir_interaction table for the newly inserted/updated rows.
+                // Save the details (without the large payload / elaboration).
+                try {
+                    var slim = {};
+                    for (var k in ccda_bundle) {
+                        if (k != &quot;ccda_payload_text&quot; &amp;&amp; k != &quot;elaboration&quot;) { slim[k] = ccda_bundle[k]; }
+                    }
+                    replay_saveMissingNatureMasterDetails(replayId, slim, replayedNatures);
+
+                } catch (saveErr) {
+                    logger.error(rLog + &quot;Saving replay details failed for &quot; + hub_interaction_id + &quot;: &quot; + saveErr);
+                }
+                logger.info(&quot;Bundle &apos;&quot; + bundle_id + &quot;&apos; status: &quot; + status
+                    + &quot;, replayed natures: &quot; + JSON.stringify(replayedNatures));
+            }
+
+            if (status == &quot;Success&quot;) { succeeded++; } else { failed++; }
+        }
+
+        var summary = {
+            replay_id: replayId,
+            total_bundles: total,
+            message: &quot;CCDA replay completed. The FHIR replay was requested. Please refer to the Hub UI Interactions for detailed status.&quot;
+        };
+        responseMap.put(&quot;finalResponse&quot;, JSON.stringify(summary));
+    }
 }</script>
         </com.mirth.connect.plugins.javascriptstep.JavaScriptStep>
       </elements>
@@ -3108,9 +3484,6 @@ else {
           <enabled>true</enabled>
           <script>var httpMethod = String(sourceMap.get(&apos;method&apos;)).toUpperCase();
 var contextPath = String(connectorMessage.getSourceMap().get(&apos;contextPath&apos;)).replace(/\/$/, &apos;&apos;);
-
-
-
 
 /* =====================================
    1️⃣ ROOT ENDPOINT
@@ -3157,7 +3530,8 @@ if (contextPath === &apos;/healthcheck&apos;) {
    3️ BUNDLE
 ===================================== */
 if (contextPath === &apos;/ccda/Bundle/$validate&apos; || contextPath === &apos;/ccda/Bundle/$validate/&apos;
-|| contextPath === &apos;/ccda/Bundle&apos; || contextPath === &apos;/ccda/Bundle/&apos;) {
+|| contextPath === &apos;/ccda/Bundle&apos; || contextPath === &apos;/ccda/Bundle/&apos;
+|| contextPath === &apos;/replay/ccda&apos; || contextPath === &apos;/replay/ccda/&apos;) {
 
     if (httpMethod === &apos;POST&apos; || httpMethod === &apos;OPTIONS&apos;) {
         return true;
@@ -3526,6 +3900,175 @@ function notFound() {
       <enabled>true</enabled>
       <waitForPrevious>true</waitForPrevious>
     </connector>
+    <connector version="26.9.0">
+      <metaDataId>12</metaDataId>
+      <name>dest_replay</name>
+      <properties class="com.mirth.connect.connectors.http.HttpDispatcherProperties" version="26.9.0">
+        <pluginProperties/>
+        <destinationConnectorProperties version="26.9.0">
+          <queueEnabled>false</queueEnabled>
+          <sendFirst>false</sendFirst>
+          <retryIntervalMillis>10000</retryIntervalMillis>
+          <regenerateTemplate>false</regenerateTemplate>
+          <retryCount>0</retryCount>
+          <rotate>false</rotate>
+          <includeFilterTransformer>false</includeFilterTransformer>
+          <threadCount>1</threadCount>
+          <threadAssignmentVariable></threadAssignmentVariable>
+          <validateResponse>false</validateResponse>
+          <resourceIds class="linked-hash-map">
+            <entry>
+              <string>Default Resource</string>
+              <string>[Default Resource]</string>
+            </entry>
+          </resourceIds>
+          <queueBufferSize>1000</queueBufferSize>
+          <reattachAttachments>true</reattachAttachments>
+        </destinationConnectorProperties>
+        <host>${fhirReplayApiUrl}</host>
+        <useProxyServer>false</useProxyServer>
+        <proxyAddress></proxyAddress>
+        <proxyPort></proxyPort>
+        <method>post</method>
+        <headers class="linked-hash-map">
+          <entry>
+            <string>X-TechBD-Tenant-ID</string>
+            <list>
+              <string>${tenantId}</string>
+            </list>
+          </entry>
+          <entry>
+            <string>X-TechBD-StartDate</string>
+            <list>
+              <string>${startDate}</string>
+            </list>
+          </entry>
+          <entry>
+            <string>X-TechBD-EndDate</string>
+            <list>
+              <string>${endDate}</string>
+            </list>
+          </entry>
+          <entry>
+            <string>X-TechBD-Interaction-ID</string>
+            <list>
+              <string>${interactionID}</string>
+            </list>
+          </entry>
+          <entry>
+            <string>X-TechBD-Source-Type</string>
+            <list>
+              <string>CCDA</string>
+            </list>
+          </entry>
+          <entry>
+            <string>X-TechBD-Replay-ID</string>
+            <list>
+              <string>${replayID}</string>
+            </list>
+          </entry>
+        </headers>
+        <parameters class="linked-hash-map">
+          <entry>
+            <string>source</string>
+            <list>
+              <string>CCDA</string>
+            </list>
+          </entry>
+        </parameters>
+        <useHeadersVariable>false</useHeadersVariable>
+        <headersVariable></headersVariable>
+        <useParametersVariable>false</useParametersVariable>
+        <parametersVariable></parametersVariable>
+        <responseXmlBody>false</responseXmlBody>
+        <responseParseMultipart>true</responseParseMultipart>
+        <responseIncludeMetadata>false</responseIncludeMetadata>
+        <responseBinaryMimeTypes>application/fhir+json</responseBinaryMimeTypes>
+        <responseBinaryMimeTypesRegex>true</responseBinaryMimeTypesRegex>
+        <multipart>false</multipart>
+        <useAuthentication>false</useAuthentication>
+        <authenticationType>Basic</authenticationType>
+        <usePreemptiveAuthentication>false</usePreemptiveAuthentication>
+        <username></username>
+        <password></password>
+        <content></content>
+        <contentType>application/fhir+json</contentType>
+        <dataTypeBinary>false</dataTypeBinary>
+        <charset>UTF-8</charset>
+        <socketTimeout>300000</socketTimeout>
+      </properties>
+      <transformer version="26.9.0">
+        <elements>
+          <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.9.0">
+            <name>test</name>
+            <sequenceNumber>0</sequenceNumber>
+            <enabled>true</enabled>
+            <script>logger.info(&quot;FHIR Replay Channel Started - transformer&quot;);</script>
+          </com.mirth.connect.plugins.javascriptstep.JavaScriptStep>
+        </elements>
+        <inboundDataType>RAW</inboundDataType>
+        <outboundDataType>RAW</outboundDataType>
+        <inboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
+            <splitType>JavaScript</splitType>
+            <batchScript></batchScript>
+          </batchProperties>
+        </inboundProperties>
+        <outboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
+            <splitType>JavaScript</splitType>
+            <batchScript></batchScript>
+          </batchProperties>
+        </outboundProperties>
+      </transformer>
+      <responseTransformer version="26.9.0">
+        <elements/>
+        <inboundDataType>RAW</inboundDataType>
+        <outboundDataType>RAW</outboundDataType>
+        <inboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
+            <splitType>JavaScript</splitType>
+            <batchScript></batchScript>
+          </batchProperties>
+        </inboundProperties>
+        <outboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
+            <splitType>JavaScript</splitType>
+            <batchScript></batchScript>
+          </batchProperties>
+        </outboundProperties>
+      </responseTransformer>
+      <filter version="26.9.0">
+        <elements>
+          <com.mirth.connect.plugins.rulebuilder.RuleBuilderRule version="26.9.0">
+            <name>Accept message if &quot;$(&apos;endpoint&apos;)&quot; equals &apos;replay&apos;</name>
+            <sequenceNumber>0</sequenceNumber>
+            <enabled>true</enabled>
+            <field>$(&apos;endpoint&apos;)</field>
+            <condition>EQUALS</condition>
+            <values>
+              <string>&apos;replay&apos;</string>
+            </values>
+          </com.mirth.connect.plugins.rulebuilder.RuleBuilderRule>
+          <com.mirth.connect.plugins.rulebuilder.RuleBuilderRule version="26.9.0">
+            <name>Accept message if &quot;sourceMap.get(&apos;contextPath&apos;)&quot; equals &apos;/replay/ccda&apos; or &apos;/replay/ccda/&apos;</name>
+            <sequenceNumber>1</sequenceNumber>
+            <enabled>false</enabled>
+            <operator>AND</operator>
+            <field>sourceMap.get(&apos;contextPath&apos;)</field>
+            <condition>EQUALS</condition>
+            <values>
+              <string>&apos;/replay/ccda&apos;</string>
+              <string>&apos;/replay/ccda/&apos;</string>
+            </values>
+          </com.mirth.connect.plugins.rulebuilder.RuleBuilderRule>
+        </elements>
+      </filter>
+      <transportName>HTTP Sender</transportName>
+      <mode>DESTINATION</mode>
+      <enabled>true</enabled>
+      <waitForPrevious>true</waitForPrevious>
+    </connector>
   </destinationConnectors>
   <preprocessingScript></preprocessingScript>
   <postprocessingScript>// This script executes once after a message has been processed
@@ -3553,7 +4096,9 @@ if(endpoint == &apos;bundle&apos;) {
 	} else {
 	    logger.info(&quot;No response found for destination: &quot; + destinationName);
 	}
-}
+} else if(endpoint == &apos;replay&apos;) {
+
+}    
 
 return;</postprocessingScript>
   <deployScript>// Load DB connection details once at deploy time
@@ -3605,6 +4150,17 @@ try {
 } catch (e) {
     logger.error(&quot; Error processing DataLedger API URL  secret: &quot; + e.message);
 }
+
+/********************************************
+    DB CONNECTION FROM POOL
+********************************************/   
+var cfg = new Packages.com.zaxxer.hikari.HikariConfig();
+cfg.setJdbcUrl(globalMap.get(&quot;jdbcUrl&quot;));
+cfg.setUsername(globalMap.get(&quot;jdbcUsername&quot;));
+cfg.setPassword(globalMap.get(&quot;jdbcPassword&quot;));
+//cfg.setMaximumPoolSize(8); avoid this one the default is 10
+cfg.setConnectionTimeout(5000);
+globalChannelMap.put(&quot;DB_POOL&quot;, new Packages.com.zaxxer.hikari.HikariDataSource(cfg));
 
 /********************************************
     COMMON HTTP CLIENT
@@ -3753,7 +4309,7 @@ return;</undeployScript>
     <metadata>
       <enabled>true</enabled>
       <lastModified>
-        <time>1797424746065</time>
+        <time>1797595410245</time>
         <timezone>Asia/Calcutta</timezone>
       </lastModified>
       <pruningSettings>
@@ -3765,10 +4321,10 @@ return;</undeployScript>
     </metadata>
     <channelTags>
       <channelTag>
-        <id>2e4261ca-a827-4d07-9468-ef2c7b05c738</id>
-        <name>0_5_48</name>
+        <id>0eb0adb2-53e6-4d1c-ae9d-f51b7bae6d7a</id>
+        <name>0_5_49</name>
         <channelIds>
-          <string>a581aac5-930d-4a48-b2c3-d3b7e0aebb4f</string>
+          <string>7cddd0b5-983c-4ba5-a062-473a81f70de9</string>
         </channelIds>
         <backgroundColor>
           <red>128</red>

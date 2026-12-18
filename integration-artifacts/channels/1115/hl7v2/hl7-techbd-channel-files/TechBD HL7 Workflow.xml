@@ -1,10 +1,10 @@
 <channel version="26.9.0">
   <id>b93c86f6-8ddf-4d53-8696-4a09d93bfaa7</id>
-  <nextMetaDataId>3</nextMetaDataId>
+  <nextMetaDataId>5</nextMetaDataId>
   <name>TechBD HL7 Workflow</name>
-  <description>Version: 0.1.56
-prevent globalMap URL conflicts across workflow channels</description>
-  <revision>4</revision>
+  <description>Version: 0.1.57
+Implemented replay of HL7V2 files to insert the missing natures.</description>
+  <revision>104</revision>
   <sourceConnector version="26.9.0">
     <metaDataId>0</metaDataId>
     <name>sourceConnector</name>
@@ -88,15 +88,13 @@ prevent globalMap URL conflicts across workflow channels</description>
           <sequenceNumber>0</sequenceNumber>
           <enabled>true</enabled>
           <script>var interactionId = channelMap.get(&apos;interactionId&apos;);
+var channelName = globalChannelMap.get(&apos;channelName&apos;);
 var logPrefix = &quot;[CHANNEL: &quot; + channelName + &quot;] [INTERACTION ID: &quot; + interactionId + &quot;] &quot;;
 var requestedPath = sourceMap.get(&apos;contextPath&apos;);
-logger.info(logPrefix + &quot;HTTP request validation started for Request URL:&quot; + requestedPath);
 
 if (requestedPath == &quot;/&quot;) {
 	return;
 }
-
-
 
 // Retrieve the X-TechBD-Base-FHIR-URL header
 var customBaseFhirUrl = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Base-FHIR-URL&apos;);
@@ -128,7 +126,41 @@ var customBaseFhirUrl = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Base-FHI
 				throw errorMessage; // Stop further processing by throwing an exception
 			}
    		}
-		
+
+// ---------- replay endpoint: no file upload / conversion headers needed ----------
+var replayPath = String(requestedPath).split(&quot;?&quot;)[0].replace(/\/$/, &quot;&quot;);
+
+if (replayPath == &quot;/replay/hl7v2&quot; || replayPath == &quot;/replay/hl7v2/&quot;) {
+    var replayTenant = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Tenant-ID&apos;);
+    var replayStart  = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-StartDate&apos;);
+    var replayEnd    = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-EndDate&apos;);
+    var replayDateRx = /^\d{4}-\d{2}-\d{2}([T ].*)?$/;
+    var replayErrors = [];
+
+    if (replayStart == null || !replayDateRx.test(String(replayStart).trim())) {
+        replayErrors.push(&quot;X-TechBD-StartDate is required (yyyy-MM-dd or ISO date-time)&quot;);
+    }
+    if (replayEnd == null || !replayDateRx.test(String(replayEnd).trim())) {
+        replayErrors.push(&quot;X-TechBD-EndDate is required (yyyy-MM-dd or ISO date-time)&quot;);
+    }
+    if (replayErrors.length &gt; 0) {
+        var replayMsg = &quot;Bad Request: &quot; + replayErrors.join(&quot;; &quot;);
+        logger.error(logPrefix + replayMsg);
+        setErrorResponse(400, replayMsg);
+        throw replayMsg;
+    }
+
+    // tenant header is optional for replay (it is only a filter); dest_replay forwards these maps as headers
+    channelMap.put(&apos;tenantId&apos;,  replayTenant == null ? &quot;&quot; : String(replayTenant).trim());
+    channelMap.put(&apos;startDate&apos;, String(replayStart).trim());
+    channelMap.put(&apos;endDate&apos;,   String(replayEnd).trim());
+    channelMap.put(&apos;userAgent&apos;, String($(&apos;headers&apos;).getHeader(&apos;User-Agent&apos;) || &quot;&quot;));
+    channelMap.put(&apos;interactionID&apos;, String($(&apos;headers&apos;).getHeader(&apos;X-TechBD-Interaction-ID&apos;) || &quot;&quot;));
+    channelMap.put(&apos;uri&apos;,         sourceMap.get(&apos;uri&apos;));
+    channelMap.put(&apos;contextPath&apos;, sourceMap.get(&apos;contextPath&apos;));
+    return;   // ends the source transformer, so &quot;FileName validation&quot; (file upload) is skipped
+}
+
 
 // Initialize missing headers array
 var missingHeaders = [];
@@ -189,58 +221,39 @@ var datalakeApiUrl=&quot;&quot;;
 var rawHeader = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-DataLake-API-URL&apos;);
 var incomingHeader = rawHeader == null ? &quot;&quot; : String(rawHeader).trim();
 var allowedUrlsConfig = LookupHelper.get(
- 
     &quot;Config&quot;,
- 
     &quot;TECHBD_DEFAULT_DATALAKE_API_URL&quot;
- 
 );
 if (!allowedUrlsConfig || String(allowedUrlsConfig).trim() === &quot;&quot;) {
- 
     throw &quot;TECHBD_DEFAULT_DATALAKE_API_URL is empty.&quot;;
- 
 }
 allowedUrlsConfig = String(allowedUrlsConfig).trim();
 // incomingHeader=&quot;&quot;;
 if (incomingHeader !== &quot;&quot;) {	 	
 	
     var allowedUrls = allowedUrlsConfig.split(&quot;,&quot;);
-  
     var isAllowed = false;
     for (var i = 0; i &lt; allowedUrls.length; i++) {
  
         var allowedUrl = String(allowedUrls[i]).trim();
         if (incomingHeader === allowedUrl) {
- 
             isAllowed = true;
- 
             break;
- 
         }
- 
     }
     if (!isAllowed) {
- 
         logger.error(
- 
             &quot;Rejected DataLake API URL. Incoming: &quot; +
- 
             incomingHeader +
- 
             &quot;, Allowed URLs: &quot; +
- 
             allowedUrlsConfig
- 
         );
         setErrorResponse(
- 
             400,
- 
             &quot;Invalid X-TechBD-DataLake-API-URL. Only approved DataLake URL is allowed.&quot;
- 
         );
         throw &quot;SSRF validation failed&quot;;
- 
+
     }
     datalakeApiUrl = incomingHeader;
  
@@ -249,9 +262,7 @@ if (incomingHeader !== &quot;&quot;) {
     // Use first URL from whitelist as default
  
     datalakeApiUrl = String(
- 
         allowedUrlsConfig.split(&quot;,&quot;)[0]
- 
     ).trim();
  
 }
@@ -272,7 +283,7 @@ channelMap.put(&quot;datalakeApiUrl&quot;, datalakeApiUrl);
         channelMap.put(&quot;datalakeApiUrl&quot;, headerDataLakeApiUrl);
     } 
 
-&#xd;
+
 
 //** Get CIN, NPI and TIN from headers for CCDA FHIR Bundle - Required for FHIR Bundle conversion only**//
 if (requestedPath == &quot;/hl7v2/Bundle/&quot; || requestedPath == &quot;/hl7v2/Bundle&quot;) {
@@ -356,7 +367,7 @@ var missingEnvVars = [];
 
 // get the key from Lookup Manager
 var fhirBundleSubmissionApiUrl = LookupHelper.get(&quot;Config&quot;, &quot;MC_FHIR_BUNDLE_SUBMISSION_API_URL&quot;).trim();
-&#xd;
+
     if (!fhirBundleSubmissionApiUrl || fhirBundleSubmissionApiUrl.trim() === &quot;&quot;) {
         missingEnvVars.push(&quot;Lookup Manager configuration for MC_FHIR_BUNDLE_SUBMISSION_API_URL returned empty value&quot;);
     } else {
@@ -370,15 +381,18 @@ if (missingEnvVars.length &gt; 0) {
     logger.error(errorMessage);
     setErrorResponse(500, errorMessage); // Internal Server Error
     throw errorMessage;
-}
-
-logger.info(&quot;HTTP request validation ended.&quot;);</script>
+}</script>
         </com.mirth.connect.plugins.javascriptstep.JavaScriptStep>
         <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.9.0">
           <name>FileName validation</name>
           <sequenceNumber>1</sequenceNumber>
           <enabled>true</enabled>
-          <script>//Check the file type, only .hl7 and .txt allowed
+          <script>var requestedPath = sourceMap.get(&apos;contextPath&apos;);
+if (requestedPath == &quot;/&quot; || requestedPath == &quot;/replay/hl7v2&quot; || requestedPath == &quot;/replay/hl7v2/&quot; ) {
+	return;
+}
+
+//Check the file type, only .hl7 and .txt allowed
 function getOutcome(text, severity, code, interactionId) {
     return JSON.stringify({
         resourceType: &quot;OperationOutcome&quot;,
@@ -400,7 +414,8 @@ if (incomingInteractionId != null &amp;&amp; incomingInteractionId.trim() !== &a
     interactionId = generateUuid();
 }
 channelMap.put(&apos;interactionId&apos;, interactionId);
-var logPrefix = &quot;[CHANNEL: &quot; + channelName + &quot;] [INTERACTION ID: &quot; + interactionId + &quot;] &quot;;&#xd;
+var channelName = globalChannelMap.get(&apos;channelName&apos;);
+var logPrefix = &quot;[CHANNEL: &quot; + channelName + &quot;] [INTERACTION ID: &quot; + interactionId + &quot;] &quot;;
 
 var contentType = $(&apos;headers&apos;).getHeader(&apos;Content-Type&apos;);
 
@@ -712,7 +727,8 @@ if (contextPath === &apos;/healthcheck&apos;) {
    3️ BUNDLE
 ===================================== */
 if (contextPath === &apos;/hl7v2/Bundle/$validate&apos; || contextPath === &apos;/hl7v2/Bundle/$validate/&apos;
-|| contextPath === &apos;/hl7v2/Bundle&apos; || contextPath === &apos;/hl7v2/Bundle/&apos;) {
+|| contextPath === &apos;/hl7v2/Bundle&apos; || contextPath === &apos;/hl7v2/Bundle/&apos;
+|| contextPath === &apos;/replay/hl7v2&apos; || contextPath === &apos;/replay/hl7v2/&apos;) {
 
     if (httpMethod === &apos;POST&apos; || httpMethod === &apos;OPTIONS&apos;) {
         return true;
@@ -986,7 +1002,7 @@ function getRequiredSegmentsAndFieldsFromXml(xmlInput) {
 		        description: description
 		    });
 		
-		    logger.info(logPrefix + &quot;✅ Extracted required field: &quot; + seg + &quot;-&quot; + fieldIndex + (componentIndex ? &quot;.&quot; + componentIndex : &quot;&quot;));
+		    //logger.info(logPrefix + &quot;✅ Extracted required field: &quot; + seg + &quot;-&quot; + fieldIndex + (componentIndex ? &quot;.&quot; + componentIndex : &quot;&quot;));
 		}
 
 		// Handle &lt;OneOfGroup&gt;
@@ -1154,7 +1170,16 @@ function validateOrganizationName(hl7Text) {
             <enabled>true</enabled>
             <script>/**
 * Replacer function to remove empty values
-*/&#xd;function removeEmptyValues(key, value) {&#xd;  // Remove values that are empty strings, null, undefined, or empty objects/arrays&#xd;  if (value === &quot;&quot; || value === null || value === undefined || &#xd;      (typeof value === &quot;object&quot; &amp;&amp; Object.keys(value).length === 0) ||&#xd;      (Array.isArray(value) &amp;&amp; value.length === 0)) {&#xd;    return undefined; // Exclude the key from the result&#xd;  }&#xd;  return value; // Keep the value as is&#xd;}
+*/
+function removeEmptyValues(key, value) {
+  // Remove values that are empty strings, null, undefined, or empty objects/arrays
+  if (value === &quot;&quot; || value === null || value === undefined || 
+      (typeof value === &quot;object&quot; &amp;&amp; Object.keys(value).length === 0) ||
+      (Array.isArray(value) &amp;&amp; value.length === 0)) {
+    return undefined; // Exclude the key from the result
+  }
+  return value; // Keep the value as is
+}
 var interactionId = channelMap.get(&apos;interactionId&apos;);
 var logPrefix = &quot;[CHANNEL: &quot; + channelName + &quot;] [INTERACTION ID: &quot; + interactionId + &quot;] &quot;;
 
@@ -1205,6 +1230,7 @@ function getJsonInvalidOperationOutcome(errorMsg, code) {
 /**
 * Util function to get FHIR resource profile URLs and set as parameters to the transformer which converts the XML file to FHIR Bundle.
 */
+var interactionId = channelMap.get(&apos;interactionId&apos;);
 var logPrefix = &quot;[CHANNEL: &quot; + channelName + &quot;] [INTERACTION ID: &quot; + interactionId + &quot;] &quot;;
 
 function set_fhir_resource_profile_urls(transformer) {
@@ -1374,11 +1400,10 @@ function getConsentResourceStatus(sourceXml) {
 		var consentCode = &quot;&quot;;
 		for each (var obx in xmlDoc..OBX) {
 		    var obx32 = &quot;&quot;;
-		    //////////////////////////////////////////
 		    if (obx[&quot;OBX.3&quot;] != null &amp;&amp; obx[&quot;OBX.3&quot;][&quot;OBX.3.1&quot;] != null) {
 		        obx31 = obx[&quot;OBX.3&quot;][&quot;OBX.3.1&quot;].toString();
 		    }
-		    /////////////////////////////////////////
+            
 		    if (obx[&quot;OBX.3&quot;] != null &amp;&amp; obx[&quot;OBX.3&quot;][&quot;OBX.3.2&quot;] != null) {
 		        obx32 = obx[&quot;OBX.3&quot;][&quot;OBX.3.2&quot;].toString();
 		    }
@@ -1635,8 +1660,445 @@ function getMultipleAnswersForComponent(transformer, observations) {
 }</script>
           </com.mirth.connect.plugins.javascriptstep.JavaScriptStep>
           <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.9.0">
-            <name>API endpoint processing</name>
+            <name>HL7 Processing Functions</name>
             <sequenceNumber>3</sequenceNumber>
+            <enabled>true</enabled>
+            <script>var requestedPath = channelMap.get(&quot;requestUri&quot;);
+
+function validate_hl7_payload_text(raw, interactionId, tenant_id, uri){
+    var validationSchemaXML = LookupHelper.get(&quot;SchemaFiles&quot;, &quot;hl7v2-validation-schema&quot;);
+    var logPrefix = &quot;[CHANNEL: &quot; + channelName + &quot;] [validate_hl7_payload_text] [INTERACTION ID: &quot; + interactionId + &quot;] &quot;;
+    var isValidated = false;      // true ONLY when the message passed validation (VALIDATION_SUCCESS)
+    var failureSaved = false;     // avoids saving the same failure twice
+
+    try {
+        
+        if (!raw || String(raw).trim().length === 0) {
+            throw new Error(&quot;Empty HL7 message received.&quot;);
+        }
+        var hl7Body = extractHL7Body(String(raw));
+        if (!hl7Body) {
+            var msg = &quot;No MSH segment found — invalid HL7 message.&quot;;
+            responseMap.put(&quot;finalResponse&quot;, getOutcome(msg, &quot;error&quot;, &quot;missing-segment&quot;, interactionId));
+            logger.error(logPrefix + msg);
+            throw new Error(&quot;HL7 validation failed due to missing MSH segment.&quot;);
+        }
+
+        // Step 2: Extract input segments
+        var inputSegments = extractSegments(hl7Body);
+        var normalizedInput = inputSegments.map(String);
+
+        // Step 3: Load required segments from XML template
+
+        if (!validationSchemaXML) {
+            throw new Error(&quot;Validation XML not found in channelMap. Ensure XSLT Transformer step executed before this script.&quot;);
+        }
+        var profile = getRequiredSegmentsAndFieldsFromXml(validationSchemaXML);
+        var requiredSegments = profile.requiredSegments;
+        var requiredFields = profile.requiredFields;
+        logger.info(&quot;requiredSegments : &quot; + requiredSegments);
+        logger.info(&quot;requiredFields : &quot; + requiredFields);
+
+        var allViolations = [];
+
+        // Normalize both lists to uppercase &amp; trimmed
+        var normalizedInputSet = new java.util.HashSet();
+        for each (var seg in inputSegments) {
+            normalizedInputSet.add(String(seg).trim().toUpperCase());
+        }
+
+        for each (var reqSeg in requiredSegments) {
+            var segName = String(reqSeg).trim().toUpperCase();
+            if (!normalizedInputSet.contains(segName)) {
+                allViolations.push({
+                    segment: segName,
+                    description: &quot;Required segment is missing&quot;
+                });
+            }
+        }
+
+        for (var i = 0; i &lt; profile.requiredFields.length; i++) {
+            var check = profile.requiredFields[i];
+            var violations = validateFieldsInAllSegments(check.segment, check.fieldIndex, check.componentIndex, hl7Body, check.fieldName, check.description);
+            allViolations = allViolations.concat(violations);
+        }
+
+        // Custom OBX conditional validation - updated for Consent OBX exception
+        var obxViolations = validateOBXSpecialRule(hl7Body);
+        allViolations = allViolations.concat(obxViolations);
+
+        // Organization Name validation
+        var orgViolations = validateOrganizationName(hl7Body);
+        allViolations = allViolations.concat(orgViolations);       
+
+        // Validate OneOfGroup rules
+        var groupViolations = validateOneOfGroups(profile.oneOfGroups, hl7Body);
+        allViolations = allViolations.concat(groupViolations);
+
+        if (allViolations.length &gt; 0) {
+            var errorDetails = allViolations.map(function(v) {
+                if (!v.fieldName) {
+                    // Segment-level violation
+                    return &quot;Missing required segment: &apos;&quot; + v.segment + &quot;&apos;&quot;;
+                } else {
+                    // Field-level violation
+                    return &quot;Line &quot; + v.lineNumber + &quot;: Missing &quot; + v.fieldName +
+                        (v.description ? &quot; (&quot; + v.description + &quot;)&quot; : &quot;&quot;);
+                }
+            }).join(&quot;\n\n&quot;);
+        
+            var msg = &quot;Missing required HL7 fields:\n\n&quot; + errorDetails;
+            responseMap.put(&quot;finalResponse&quot;, getOutcome(msg, &quot;error&quot;, &quot;missing-fields&quot;, interactionId));
+            logger.error(logPrefix + msg);
+
+            try {
+                var operation = &quot;saveValidationFailed&quot;;
+                saveHL7Payload(interactionId, tenant_id, uri, 
+                        getOutcome(msg, &quot;error&quot;, &quot;missing-fields&quot;, interactionId), 
+                        operation,null,
+                        channelMap.get(&apos;userAgent&apos;),channelMap.get(&apos;fileName&apos;)
+                );
+                logger.info(logPrefix + &quot;Successfully saved validation failure information&quot;);
+                failureSaved = true;          // the outer catch must not save it again
+            } catch (saveError) {
+                logger.error(logPrefix + &quot;Failed to save validation failure: &quot; + saveError.message);
+            }
+            
+            throw new Error(&quot;HL7 validation failed due to missing required fields.&quot;);
+        }
+        
+        // Step 5: Valid
+        var success = &quot;HL7 message is valid against XML conformance profile.&quot;;
+        responseMap.put(&quot;finalResponse&quot;, getOutcome(success, &quot;information&quot;, &quot;valid&quot;, interactionId));
+
+        // SAVE VALIDATION RESULT
+        logger.info(logPrefix + &quot;successResponse: &quot; + getOutcome(success, &quot;information&quot;, &quot;valid&quot;, interactionId));
+        var operation = &quot;saveValidationSuccess&quot;;
+        var result = saveHL7Payload(
+            interactionId,
+            tenant_id,
+            uri,
+            getOutcome(success, &quot;information&quot;, &quot;valid&quot;, interactionId),
+            operation,
+            null,
+            channelMap.get(&apos;userAgent&apos;),
+            channelMap.get(&apos;fileName&apos;)
+        );
+        isValidated = true;                   // validation passed and the success row is saved
+    
+    } catch (e) {
+	    var errorMsg = e.message || &quot;Unknown HL7 validation error.&quot;;
+	    if (!responseMap.containsKey(&quot;finalResponse&quot;)) {
+	        responseMap.put(&quot;finalResponse&quot;, getOutcome(errorMsg, &quot;error&quot;, &quot;unexpected-error&quot;, interactionId));
+	    }
+
+        if (!failureSaved) {
+            try {
+                var operation = &quot;saveValidationFailed&quot;;
+                saveHL7Payload(interactionId, tenant_id, uri, 
+                    getOutcome(errorMsg, &quot;error&quot;, &quot;unexpected-error&quot;, interactionId), 
+                    operation,null,
+                    channelMap.get(&apos;userAgent&apos;),
+                    channelMap.get(&apos;fileName&apos;)
+                );
+                logger.info(logPrefix + &quot;Successfully saved validation failure information&quot;);
+                //isValidated = true;
+            } catch (saveError) {
+                logger.error(logPrefix + &quot;Failed to save validation failure: &quot; + saveError.message);
+            }
+        }
+	    
+	    logger.error(logPrefix + &quot;Validation error: &quot; + errorMsg);
+	    throw e;
+	}
+
+    return isValidated;
+}
+
+function convert_to_fhir(interactionId, tenant_id, uri, rawTransformedData) {
+    // the function used to rely on a global logPrefix; make it local so each bundle logs its own id
+    var logPrefix = &quot;[CHANNEL: &quot; + channelName + &quot;] [INTERACTION ID: &quot; + interactionId + &quot;] &quot;;
+    var isConvertedToFhir = false;
+
+    try {
+        // live request: the engine&apos;s XML; replay: the caller passes hl7_text_to_xml(hl7_payload_text)
+        if (rawTransformedData == null) {
+            rawTransformedData = connectorMessage.getTransformedData();
+        }
+        // E4X cannot parse an XML declaration
+        rawTransformedData = String(rawTransformedData).replace(/^&lt;\?xml[^&gt;]*\?&gt;\s*/, &quot;&quot;);
+        getPatientMRN(rawTransformedData);
+
+        var transformer = getCompiledXslt(&quot;hl7v2-fhir-bundle.xslt&quot;).newTransformer();
+        set_fhir_resource_profile_urls(transformer);
+
+        // Optional: pass parameters to XSLT
+        var currentTimestamp = new java.text.SimpleDateFormat(&quot;yyyy-MM-dd&apos;T&apos;HH:mm:ss.SS&apos;Z&apos;&quot;).format(new java.util.Date());
+        transformer.setParameter(&quot;currentTimestamp&quot;, currentTimestamp);
+
+        var bundleId = interactionId;
+        transformer.setParameter(&quot;bundleId&quot;, bundleId);
+
+        var hl7Xml = new XML(rawTransformedData);
+
+        // Patient
+        var pidXml = hl7Xml.PID.toXMLString(); // Extract only PID segment and Convert PID XML back to string
+        transformer = generateSHA256Id(pidXml, &quot;patientRole&quot;, &quot;patientResourceId&quot;, transformer);
+        
+        // Consent
+        var consentObxXml = &quot;&quot;;
+        for each (var obx in hl7Xml.OBX) {	
+            var obx31 = obx[&quot;OBX.3&quot;][&quot;OBX.3.1&quot;].toString().trim();	
+            var obx32 = obx[&quot;OBX.3&quot;][&quot;OBX.3.2&quot;].toString().trim().toLowerCase();	
+            if (obx31 == &quot;105511-0&quot; || obx32 == &quot;ahc-hrsn patient consent&quot;) {	
+                consentObxXml = obx.toXMLString();
+                break;
+            }
+        }	
+        if (consentObxXml == &quot;&quot;) {
+            logger.info(&quot;No matching consent OBX found.&quot;);
+        
+            // Use first OBX if available
+            if (hl7Xml.OBX.length() &gt; 0) {	
+                consentObxXml = hl7Xml.OBX[0].toXMLString();	
+            } else {	
+                logger.info(&quot;No OBX segments present in HL7 message.&quot;);
+            }
+        }
+        transformer = generateSHA256Id(consentObxXml, &quot;consent&quot;, &quot;consentResourceId&quot;, transformer, currentTimestamp);
+
+        // Organization
+        var orc22 = &quot;&quot;;
+        var orc23 = &quot;&quot;;
+        if (hl7Xml.ORC.length() &gt; 0) {
+            orc22 = hl7Xml.ORC[0][&quot;ORC.22&quot;].toString();	
+            orc23 = hl7Xml.ORC[0][&quot;ORC.23&quot;].toString();	
+        } else {	
+            logger.info(&quot;No ORC segment present in HL7 message.&quot;);
+        }
+
+        var organizationName = (channelMap.get(&apos;OrganizationName&apos;) || &quot;&quot;).trim();
+        if (!organizationName) {organizationName = hl7Xml.MSH[&quot;MSH.6&quot;][&quot;MSH.6.1&quot;].toString().trim(); }
+
+        var orgKey =
+                organizationName +
+                (channelMap.get(&apos;organizationNPI&apos;) || &quot;&quot;) +
+                (channelMap.get(&apos;organizationTIN&apos;) || &quot;&quot;) +
+                orc22 +
+                orc23;
+        transformer = generateSHA256Id(orgKey, &quot;Author&quot;, &quot;organizationResourceId&quot;, transformer);
+        
+        // Encounter
+        var encounterXml = hl7Xml.PV1; // Extract only PV1 segment and Convert PV1 XML back to string
+        var encounterEffectiveTime = encounterXml.PV1[&quot;PV1.44&quot;][&quot;PV1.44.1&quot;].toString() + // Start Time
+                            encounterXml.PV1[&quot;PV1.45&quot;][&quot;PV1.45.1&quot;].toString(); // End Time
+
+        transformer = generateSHA256Id(encounterXml, &quot;encounter&quot;, &quot;encounterResourceId&quot;, transformer, encounterEffectiveTime);
+
+        // Sexual Orientation
+        var soXml = &quot;&quot;;
+        for each (var obx in hl7Xml.OBX) {
+            var code = obx[&quot;OBX.3&quot;][&quot;OBX.3.1&quot;].toString();	
+            if (code == &quot;76690-7&quot;) {	
+                soXml = obx.toXMLString();	
+                break;
+            }
+        }
+
+        // Fallback handling
+        if (soXml == &quot;&quot;) {	
+            logger.info(&quot;No matching Sexual Orientation Segment found.&quot;);
+                
+            // Use first OBX if available
+            if (hl7Xml.OBX.length() &gt; 0) {	
+                soXml = hl7Xml.OBX[0].toXMLString();	
+            } else {	
+                logger.info(&quot;No OBX segments present in HL7 message.&quot;);
+            }
+        }
+        transformer = generateCompactSha256(&quot;sexualOrientation&quot; + soXml, &quot;sexualOrientation&quot;, &quot;sexualOrientationResourceId&quot;, transformer);
+
+        // Observations
+        var observationsXml = &quot;&quot;;
+        if (hl7Xml.OBX.length() &gt; 0) {
+                observationsXml = hl7Xml.OBX[0].toXMLString(); // Extract only first OBX segment and Convert OBX XML back to string
+        } else {
+                logger.info(&quot;No OBX segments present in HL7 message.&quot;);
+        }
+        transformer = generateCompactSha256(&quot;observations&quot; + observationsXml, &quot;observations&quot;, &quot;observationResourceSha256Id&quot;, transformer);
+
+        // Grouper Observation
+        var grouperObsXml = &quot;&quot;;
+        
+        // Allowed Question Codes
+        var allowedCodes = {
+            &quot;71802-3&quot;: true,
+            &quot;96778-6&quot;: true,
+            &quot;96779-4&quot;: true,
+            &quot;88122-7&quot;: true,
+            &quot;88123-5&quot;: true,
+            &quot;93030-5&quot;: true,
+            &quot;96780-2&quot;: true,
+            &quot;96782-8&quot;: true,
+            &quot;95618-5&quot;: true,
+            &quot;95617-7&quot;: true,
+            &quot;95616-9&quot;: true,
+            &quot;95615-1&quot;: true,
+            &quot;95614-4&quot;: true
+        };
+        
+        // Get all HL7 child segments in order
+        var segments = hl7Xml.children();	
+        for (var i = 0; i &lt; segments.length(); i++) {	
+            var segment = segments[i];
+        
+            // Process only OBR
+            if (segment.name() == &quot;OBR&quot;) {	
+                var obr26 = &quot;&quot;;	
+                if (segment[&quot;OBR.26&quot;] &amp;&amp; segment[&quot;OBR.26&quot;][&quot;OBR.26.1&quot;]) {
+                    obr26 = segment[&quot;OBR.26&quot;][&quot;OBR.26.1&quot;].toString().trim();
+                }
+        
+                // Extract screening code
+                var screeningCode = &quot;&quot;;	
+                if (obr26.indexOf(&quot;&amp;&quot;) &gt;= 0) {
+                    screeningCode = obr26.split(&quot;&amp;&quot;)[0].trim();
+                } else {
+                    screeningCode = obr26;
+                }
+        
+                // OBR.26 must not be empty
+                if (screeningCode != &quot;&quot;) {	
+                    var hasValidChildObx = false;
+        
+                    // Check following segments until next OBR
+                    for (var j = i + 1; j &lt; segments.length(); j++) {
+                        var childSegment = segments[j];
+        
+                        // Stop at next OBR
+                        if (childSegment.name() == &quot;OBR&quot;) {
+                            break;
+                        }
+        
+                        // Process OBX
+                        if (childSegment.name() == &quot;OBX&quot;) {
+                            var obx31 = childSegment[&quot;OBX.3&quot;][&quot;OBX.3.1&quot;].toString().trim();
+                            var obx51 = childSegment[&quot;OBX.5&quot;][&quot;OBX.5.1&quot;].toString().trim();
+                            if (
+                                allowedCodes[obx31] === true &amp;&amp;
+                                obx51 != &quot;&quot; &amp;&amp;
+                                obx51 != &quot;UNK&quot;
+                            ) {
+                                hasValidChildObx = true;
+                                break;
+                            }
+                        }
+                    }
+        
+                    // First valid Grouper OBR
+                    if (hasValidChildObx) {
+                        grouperObsXml = segment.toXMLString();
+                        break;
+                    }
+                }
+            }
+        }
+        //transformer = generateSHA256Id(grouperObsXml, &quot;groupObservations&quot;, &quot;grouperObservationResourceSha256Id&quot;, transformer, channelMap.get(&apos;observations_Resource_ID&apos;));
+        transformer = generateCompactSha256((channelMap.get(&apos;observations_Resource_ID&apos;) || &apos;&apos;) + grouperObsXml, &quot;groupObservations&quot;, &quot;grouperObservationResourceSha256Id&quot;, transformer);
+        transformer.setParameter(&quot;baseFhirUrl&quot;, channelMap.get(&apos;baseFhirUrl&apos;));
+
+        getConsentResourceStatus(rawTransformedData);	
+        getObservationCategoryCodes(transformer, rawTransformedData);
+        getMultipleAnswersForComponent(transformer, rawTransformedData);
+        
+
+        // Transform
+        var xmlInputStream = new java.io.StringReader(rawTransformedData);
+        var xmlOutputStream = new java.io.StringWriter();
+        var input = new javax.xml.transform.stream.StreamSource(xmlInputStream);
+        var output = new javax.xml.transform.stream.StreamResult(xmlOutputStream);
+        try {
+            transformer.transform(input, output);
+        
+            // Store the transformed XML in the channel map
+            var hl7FhirBundle = xmlOutputStream.toString();
+            channelMap.put(&apos;hl7_fhir_bundle&apos;, hl7FhirBundle);
+            
+            var jsonObject = JSON.parse(hl7FhirBundle); // Parse the string into an object
+            var cleanedJsonString = JSON.stringify(jsonObject, removeEmptyValues, 2);
+            //logger.info(&quot;Cleaned JSON : &quot; + cleanedJsonString);
+            
+            //Save Converted FHIR
+            var operation = &quot;saveConversionSuccess&quot;;
+            var result = saveHL7Payload(
+                interactionId,
+                tenant_id,
+                uri,
+                cleanedJsonString,
+                operation,
+                null,
+                channelMap.get(&apos;userAgent&apos;),
+                channelMap.get(&apos;fileName&apos;)
+            );
+            isConvertedToFhir = true;
+            
+        } catch (e) {
+            var errorMsg = &quot;Error processing XML file upload: &quot; + e.message;	
+            // Failure: Return an OperationOutcome JSON response for general errors
+            responseMap.put(&apos;finalResponse&apos;, JSON.stringify(getJsonInvalidOperationOutcome(errorMsg, &quot;exception&quot;)));
+
+            try {
+                var operation = &quot;saveValidationFailed&quot;;
+                saveHL7Payload(interactionId, tenant_id, uri, getOutcome(errorMsg, &quot;error&quot;, &quot;unexpected-error&quot;, interactionId), operation,null,channelMap.get(&apos;userAgent&apos;),channelMap.get(&apos;fileName&apos;));
+                logger.info(logPrefix + &quot;Successfully saved validation failure information&quot;);
+                isConvertedToFhir = true;
+
+            } catch (saveError) {
+                logger.error(logPrefix + &quot;Failed to save validation failure: &quot; + saveError.message);
+            }
+                    
+            logger.error(logPrefix + &quot;Error during HL7 FHIR bundle transformation: &quot; + e);
+            throw e;
+        }
+
+        // Convert the XML document to JSON
+        const jsonResult = cleanedJsonString;
+        channelMap.put(&apos;jsonResult&apos;, jsonResult);
+        responseMap.put(&apos;finalResponse&apos;, JSON.stringify(jsonResult));
+        channelMap.put(&apos;xslt_result&apos;, cleanedJsonString);
+        logger.info(
+            logPrefix + &quot;FHIR conversion completed. &quot; +
+            &quot;endpoint=&quot; + channelMap.get(&quot;endpoint&quot;) +
+            &quot;, contextPath=&quot; + sourceMap.get(&quot;contextPath&quot;) +
+            &quot;, jsonResult available=&quot; + (channelMap.get(&quot;jsonResult&quot;) != null)
+        );
+        //return cleanedJsonString;
+
+    } catch (e) {
+        var errorMsg = &quot;Error during XSLT transformation: &quot; + e.message + &quot;\nDetails: &quot; + e;
+        logger.error(logPrefix + errorMsg);
+
+        try {
+            var operation = &quot;saveValidationFailed&quot;;
+            saveHL7Payload(interactionId, tenant_id, uri, getOutcome(errorMsg, &quot;error&quot;, &quot;unexpected-error&quot;, interactionId), operation,null,channelMap.get(&apos;userAgent&apos;),channelMap.get(&apos;fileName&apos;));
+            //logger.info(logPrefix + &quot;Successfully saved validation failure information&quot;);
+            isConvertedToFhir = true;
+
+        } catch (saveError) {
+            logger.error(logPrefix + &quot;Failed to save validation failure: &quot; + saveError.message);
+        }
+        
+        channelMap.put(&apos;xslt_result&apos;, errorMsg);
+        throw e;
+    }
+
+    return isConvertedToFhir;
+}
+</script>
+          </com.mirth.connect.plugins.javascriptstep.JavaScriptStep>
+          <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.9.0">
+            <name>API endpoint processing</name>
+            <sequenceNumber>4</sequenceNumber>
             <enabled>true</enabled>
             <script>var interactionId = channelMap.get(&apos;interactionId&apos;);
 var logPrefix = &quot;[CHANNEL: &quot; + channelName + &quot;] [INTERACTION ID: &quot; + interactionId + &quot;] &quot;;
@@ -1647,164 +2109,23 @@ if (requestedPath == &quot;/&quot;) {
 	return;
 }
 
-		// Extraction from Lookup Manager.
-		var validationSchemaXML = LookupHelper.get(&quot;SchemaFiles&quot;, &quot;hl7v2-validation-schema&quot;);
+if (requestedPath == &quot;/hl7v2/Bundle/$validate/&quot; || requestedPath == &quot;/hl7v2/Bundle/$validate&quot;){
 
-
-if (requestedPath == &quot;/hl7v2/Bundle/$validate/&quot; ||
-	requestedPath == &quot;/hl7v2/Bundle/$validate&quot;){
-
-
-try {
-    // Step 1: Get HL7 Input
+    // validate only
+    var tenantId = channelMap.get(&apos;tenantId&apos;);
     var raw = connectorMessage.getRawData();
-    if (!raw || raw.trim().length === 0) {
-        throw new Error(&quot;Empty HL7 message received.&quot;);
-    }
+    validate_hl7_payload_text(raw, interactionId, tenantId, requestedPath);
 
-	var interactionId = channelMap.get(&apos;interactionId&apos;);
-	var tenantId = channelMap.get(&apos;tenantId&apos;);
-
-
-    var hl7Body = extractHL7Body(raw);
-    if (!hl7Body) {
-	    var msg = &quot;No MSH segment found — invalid HL7 message.&quot;;
-	    responseMap.put(&quot;finalResponse&quot;, getOutcome(msg, &quot;error&quot;, &quot;missing-segment&quot;, interactionId));
-	    logger.error(logPrefix + msg);
-	
-	    throw new Error(&quot;HL7 validation failed due to missing MSH segment.&quot;);
-	}
-
-    // Step 2: Extract input segments
-    var inputSegments = extractSegments(hl7Body);
-    var normalizedInput = inputSegments.map(String);
-
-    // Step 3: Load required segments from XML template
-
-	if (!validationSchemaXML) {
-		   throw new Error(&quot;Validation XML not found in channelMap. Ensure XSLT Transformer step executed before this script.&quot;);
-	}
-	var profile = getRequiredSegmentsAndFieldsFromXml(validationSchemaXML);
-
-
-	var requiredSegments = profile.requiredSegments;
-	var requiredFields = profile.requiredFields;
-
-	var allViolations = [];
-
-	// Normalize both lists to uppercase &amp; trimmed
-	var normalizedInputSet = new java.util.HashSet();
-	for each (var seg in inputSegments) {
-	    normalizedInputSet.add(String(seg).trim().toUpperCase());
-	}
-	
-	for each (var reqSeg in requiredSegments) {
-	    var segName = String(reqSeg).trim().toUpperCase();
-	    if (!normalizedInputSet.contains(segName)) {
-	        allViolations.push({
-	            segment: segName,
-	            description: &quot;Required segment is missing&quot;
-	        });
-	    }
-	}
-    
-	for (var i = 0; i &lt; profile.requiredFields.length; i++) {
-	    var check = profile.requiredFields[i];
-	    var violations = validateFieldsInAllSegments(check.segment, check.fieldIndex, check.componentIndex, hl7Body, check.fieldName, check.description);
-	    allViolations = allViolations.concat(violations);
-	}
-////////////////////////
-// Custom OBX conditional validation - updated for Consent OBX exception
-	var obxViolations = validateOBXSpecialRule(hl7Body);
-	allViolations = allViolations.concat(obxViolations);
-
-	// Organization Name validation
-     var orgViolations = validateOrganizationName(hl7Body);
-     allViolations = allViolations.concat(orgViolations);
-
-//////////////////////////
-	
-	// Validate OneOfGroup rules
-	var groupViolations = validateOneOfGroups(profile.oneOfGroups, hl7Body);
-	allViolations = allViolations.concat(groupViolations);
-
-	if (allViolations.length &gt; 0) {
-		var errorDetails = allViolations.map(function(v) {
-		    if (!v.fieldName) {
-		        // Segment-level violation
-		        return &quot;Missing required segment: &apos;&quot; + v.segment + &quot;&apos;&quot;;
-		    } else {
-		        // Field-level violation
-		        return &quot;Line &quot; + v.lineNumber + &quot;: Missing &quot; + v.fieldName +
-		               (v.description ? &quot; (&quot; + v.description + &quot;)&quot; : &quot;&quot;);
-		    }
-		}).join(&quot;\n\n&quot;);
-	
-	    var msg = &quot;Missing required HL7 fields:\n\n&quot; + errorDetails;
-	    responseMap.put(&quot;finalResponse&quot;, getOutcome(msg, &quot;error&quot;, &quot;missing-fields&quot;, interactionId));
-	    logger.error(logPrefix + msg);
-
-		try {
-		        	  var operation = &quot;saveValidationFailed&quot;;
-		            saveHL7Payload(interactionId, tenantId, requestedPath, getOutcome(msg, &quot;error&quot;, &quot;missing-fields&quot;, interactionId), operation,null,channelMap.get(&apos;userAgent&apos;),channelMap.get(&apos;fileName&apos;));
-		            logger.info(logPrefix + &quot;Successfully saved validation failure information&quot;);
-		        } catch (saveError) {
-		            logger.error(logPrefix + &quot;Failed to save validation failure: &quot; + saveError.message);
-		        }
-	    
-	    throw new Error(&quot;HL7 validation failed due to missing required fields.&quot;);
-	}
-	
-
-
-    // Step 5: Valid
-    var success = &quot;HL7 message is valid against XML conformance profile.&quot;;
-    responseMap.put(&quot;finalResponse&quot;, getOutcome(success, &quot;information&quot;, &quot;valid&quot;, interactionId));
-
-		     var tenantId = channelMap.get(&apos;tenantId&apos;);
-		     logger.info(logPrefix + &quot;successResponse: &quot; + getOutcome(success, &quot;information&quot;, &quot;valid&quot;, interactionId));
-		     var operation = &quot;saveValidationSuccess&quot;;
-		     var result = saveHL7Payload(
-			    interactionId,
-			   tenantId,
-			   requestedPath,
-			   getOutcome(success, &quot;information&quot;, &quot;valid&quot;, interactionId),
-			   operation,
-			   null,channelMap.get(&apos;userAgent&apos;),channelMap.get(&apos;fileName&apos;)
-			);
-
-	} catch (e) {
-	    var errorMsg = e.message || &quot;Unknown HL7 validation error.&quot;;
-	    if (!responseMap.containsKey(&quot;finalResponse&quot;)) {
-	        responseMap.put(&quot;finalResponse&quot;, getOutcome(errorMsg, &quot;error&quot;, &quot;unexpected-error&quot;, interactionId));	        
-	    }
-
-		try {
-		        	  var operation = &quot;saveValidationFailed&quot;;
-		            saveHL7Payload(interactionId, tenantId, requestedPath, getOutcome(errorMsg, &quot;error&quot;, &quot;unexpected-error&quot;, interactionId), operation,null,channelMap.get(&apos;userAgent&apos;),channelMap.get(&apos;fileName&apos;));
-		            logger.info(logPrefix + &quot;Successfully saved validation failure information&quot;);
-		        } catch (saveError) {
-		            logger.error(logPrefix + &quot;Failed to save validation failure: &quot; + saveError.message);
-		        }
-	    
-	    logger.error(logPrefix + &quot;Validation error: &quot; + errorMsg);
-	    throw e;
-	}	
-}
-
-else if (requestedPath == &quot;/hl7v2/Bundle/&quot; || requestedPath == &quot;/hl7v2/Bundle&quot;) {
-//////////////////////////////////////////////
-
+} else if (requestedPath == &quot;/hl7v2/Bundle/&quot; || requestedPath == &quot;/hl7v2/Bundle&quot;) {
 
     //*********** DATA LEDGER ***************
     var randomSuffix = Math.floor(Math.random() * 10000);
     channelMap.put(&apos;uri&apos;, sourceMap.get(&apos;uri&apos;));
-   var currentTimestampBegin = new Date().toISOString().replace(/\.(\d{3})Z$/, function(match, millis) {
-    // Add 3 more random digits to simulate microseconds
-    var micros = millis + (Math.floor(Math.random() * 1000)).toString().padStart(3, &apos;0&apos;);
-    return &apos;.&apos; + micros + &apos;Z&apos;;
-  });
-
+    var currentTimestampBegin = new Date().toISOString().replace(/\.(\d{3})Z$/, function(match, millis) {
+        // Add 3 more random digits to simulate microseconds
+        var micros = millis + (Math.floor(Math.random() * 1000)).toString().padStart(3, &apos;0&apos;);
+        return &apos;.&apos; + micros + &apos;Z&apos;;
+    });
 
 	var interactionId = channelMap.get(&apos;interactionId&apos;);
     var payload = JSON.stringify({
@@ -1815,7 +2136,6 @@ else if (requestedPath == &quot;/hl7v2/Bundle/&quot; || requestedPath == &quot;/
         dataId: interactionId,
         payloadType: &quot;hrsnBundle&quot;
     });
-
 
 	// Check if tracking is enabled
 	var trackingEnabled = globalMap.get(&quot;DATA_LEDGER_TRACKING&quot;);
@@ -1829,14 +2149,10 @@ else if (requestedPath == &quot;/hl7v2/Bundle/&quot; || requestedPath == &quot;/
 	    logger.info(logPrefix + &quot;DATA_LEDGER_TRACKING is not true; skipping Data Ledger sync.&quot;);
 	}
 	//*********** DATA LEDGER ***************
-
-
-
 	
 	channelMap.put(&quot;endpoint&quot;, &quot;bundle&quot;);
 	var tenantId = channelMap.get(&apos;tenantId&apos;);
 
-	/////
 	var rawMessage = connectorMessage.getTransformedData(); // msg contains the entire raw message
 	var raw = connectorMessage.getRawData();
 	
@@ -1850,461 +2166,273 @@ else if (requestedPath == &quot;/hl7v2/Bundle/&quot; || requestedPath == &quot;/
 		throw new Error(&quot;No XML data received in the request.&quot;);
 	}
 
-try {
-    // Step 1: Get HL7 Input
-    var raw = connectorMessage.getRawData();
-    if (!raw || raw.trim().length === 0) {
-        throw new Error(&quot;Empty HL7 message received.&quot;);
-    }
-
-    var hl7Body = extractHL7Body(raw);
-    if (!hl7Body) {
-	    var msg = &quot;No MSH segment found — invalid HL7 message.&quot;;
-	    responseMap.put(&quot;finalResponse&quot;, getOutcome(msg, &quot;error&quot;, &quot;missing-segment&quot;, interactionId));
-	    logger.error(logPrefix + msg);
-	
-	    throw new Error(&quot;HL7 validation failed due to missing MSH segment.&quot;);
-	}
-
-    // Step 2: Extract input segments
-    var inputSegments = extractSegments(hl7Body);
-    var normalizedInput = inputSegments.map(String);
-
-    // Step 3: Load required segments from XML template
-
-	if (!validationSchemaXML) {
-		   throw new Error(&quot;Validation XML not found in channelMap. Ensure XSLT Transformer step executed before this script.&quot;);
-	}
-	var profile = getRequiredSegmentsAndFieldsFromXml(validationSchemaXML);
+    // 1. validate (saves the &apos;HL7 Validation Result&apos; nature, throws on failure)
+    var isValidated = validate_hl7_payload_text(raw, interactionId, tenantId, requestedPath);
+    logger.info(logPrefix + &quot; Validation Status: &quot; + isValidated);
 
 
-	var requiredSegments = profile.requiredSegments;
-	var requiredFields = profile.requiredFields;
-
-	var allViolations = [];
-
-	// Normalize both lists to uppercase &amp; trimmed
-	var normalizedInputSet = new java.util.HashSet();
-	for each (var seg in inputSegments) {
-	    normalizedInputSet.add(String(seg).trim().toUpperCase());
-	}
-	
-	for each (var reqSeg in requiredSegments) {
-	    var segName = String(reqSeg).trim().toUpperCase();
-	    if (!normalizedInputSet.contains(segName)) {
-	        allViolations.push({
-	            segment: segName,
-	            description: &quot;Required segment is missing&quot;
-	        });
-	    }
-	}
-    
-	for (var i = 0; i &lt; profile.requiredFields.length; i++) {
-	    var check = profile.requiredFields[i];
-	    var violations = validateFieldsInAllSegments(check.segment, check.fieldIndex, check.componentIndex, hl7Body, check.fieldName, check.description);
-	    allViolations = allViolations.concat(violations);
-	}
-///////////////////////////////////
-// Custom OBX conditional validation - updated for Consent OBX exception
-	var obxViolations = validateOBXSpecialRule(hl7Body);
-	allViolations = allViolations.concat(obxViolations);
-
-	// Organization Name validation
-     var orgViolations = validateOrganizationName(hl7Body);
-     allViolations = allViolations.concat(orgViolations);
-
-
-////////////////////////////////////
-
-	
-	
-	// Validate OneOfGroup rules
-	var groupViolations = validateOneOfGroups(profile.oneOfGroups, hl7Body);
-	allViolations = allViolations.concat(groupViolations);
-
-	if (allViolations.length &gt; 0) {
-		var errorDetails = allViolations.map(function(v) {
-		    if (!v.fieldName) {
-		        // Segment-level violation
-		        return &quot;Missing required segment: &apos;&quot; + v.segment + &quot;&apos;&quot;;
-		    } else {
-		        // Field-level violation
-		        return &quot;Line &quot; + v.lineNumber + &quot;: Missing &quot; + v.fieldName +
-		               (v.description ? &quot; (&quot; + v.description + &quot;)&quot; : &quot;&quot;);
-		    }
-		}).join(&quot;\n\n&quot;);
-	
-	    var msg = &quot;Missing required HL7 fields:\n\n&quot; + errorDetails;
-	    responseMap.put(&quot;finalResponse&quot;, getOutcome(msg, &quot;error&quot;, &quot;missing-fields&quot;, interactionId));
-	    logger.error(logPrefix + msg);
-
-		try {
-		        	  var operation = &quot;saveValidationFailed&quot;;
-		            saveHL7Payload(interactionId, tenantId, requestedPath, getOutcome(msg, &quot;error&quot;, &quot;missing-fields&quot;, interactionId), operation,null,channelMap.get(&apos;userAgent&apos;),channelMap.get(&apos;fileName&apos;));
-		            logger.info(logPrefix + &quot;Successfully saved validation failure information&quot;);
-		        } catch (saveError) {
-		            logger.error(logPrefix + &quot;Failed to save validation failure: &quot; + saveError.message);
-		        }
-	    
-	    throw new Error(&quot;HL7 validation failed due to missing required fields.&quot;);
-	}
-	
-
-
-    // Step 5: Valid
-    var success = &quot;HL7 message is valid against XML conformance profile.&quot;;
-    responseMap.put(&quot;finalResponse&quot;, getOutcome(success, &quot;information&quot;, &quot;valid&quot;, interactionId));
-
-    // SAVE VALIDATION RESULT
-			logger.info(logPrefix + &quot;DB Validation Save inside Validate&quot;);
-		     logger.info(logPrefix + &quot;successResponse: &quot; + getOutcome(success, &quot;information&quot;, &quot;valid&quot;, interactionId));
-		     var operation = &quot;saveValidationSuccess&quot;;
-		     var result = saveHL7Payload(
-			    interactionId,
-			   channelMap.get(&apos;tenantId&apos;),
-			   requestedPath,
-			   getOutcome(success, &quot;information&quot;, &quot;valid&quot;, interactionId),
-			   operation,
-			   null,
-			   channelMap.get(&apos;userAgent&apos;),
-			   channelMap.get(&apos;fileName&apos;)
-			);
-
-	} catch (e) {
-	    var errorMsg = e.message || &quot;Unknown HL7 validation error.&quot;;
-	    if (!responseMap.containsKey(&quot;finalResponse&quot;)) {
-	        responseMap.put(&quot;finalResponse&quot;, getOutcome(errorMsg, &quot;error&quot;, &quot;unexpected-error&quot;, interactionId));
-	    }
-
-		try {
-		        	  var operation = &quot;saveValidationFailed&quot;;
-		            saveHL7Payload(interactionId, tenantId, requestedPath, getOutcome(errorMsg, &quot;error&quot;, &quot;unexpected-error&quot;, interactionId), operation,null,
-		            channelMap.get(&apos;userAgent&apos;),
-		            channelMap.get(&apos;fileName&apos;));
-		            logger.info(logPrefix + &quot;Successfully saved validation failure information&quot;);
-		        } catch (saveError) {
-		            logger.error(logPrefix + &quot;Failed to save validation failure: &quot; + saveError.message);
-		        }
-	    
-	    logger.error(logPrefix + &quot;Validation error: &quot; + errorMsg);
-	    throw e;
-	}
-
-try {
-    var rawTransformedData = connectorMessage.getTransformedData();
-	getPatientMRN(rawTransformedData);
-	
-
-		  // XSLT is loaded from Lookup Manager and compiled once per server, then cached
-		  // (TechBD Functions &amp;gt; xmlCache). A new Transformer is created per message - Transformers are not thread-safe.
-		  var transformer = getCompiledXslt(&quot;hl7v2-fhir-bundle.xslt&quot;).newTransformer();
-
-		// Extraction from Lookup Manager.
-		/*var xsltString = LookupHelper.get(&quot;SchemaFiles&quot;, &quot;hl7v2-fhir-bundle.xslt&quot;);
-		
-		if (!xsltString) throw new Error(&quot;Missing hl7v2Xslt in channelMap — check the XSLT Transformer step&quot;);
-		
-		var transformerFactory = javax.xml.transform.TransformerFactory.newInstance();
-		var xsltReader = new java.io.StringReader(xsltString);
-		var xsltSource = new javax.xml.transform.stream.StreamSource(xsltReader);
-		var transformer = transformerFactory.newTransformer(xsltSource);*/
-
-    set_fhir_resource_profile_urls(transformer);
-
-    
-
-    // Optional: pass parameters to XSLT
-    var currentTimestamp = new java.text.SimpleDateFormat(&quot;yyyy-MM-dd&apos;T&apos;HH:mm:ss.SS&apos;Z&apos;&quot;).format(new java.util.Date());
-    transformer.setParameter(&quot;currentTimestamp&quot;, currentTimestamp);
-
-    var bundleId = channelMap.get(&apos;interactionId&apos;);
-    transformer.setParameter(&quot;bundleId&quot;, bundleId);
-
-    var currentTimestamp = new java.text.SimpleDateFormat(&quot;yyyy-MM-dd&apos;T&apos;HH:mm:ss.SS&apos;Z&apos;&quot;).format(new java.util.Date());
-
-    var hl7Xml = new XML(rawTransformedData);
-
-    // Patient
-    var pidXml = hl7Xml.PID.toXMLString(); // Extract only PID segment and Convert PID XML back to string
-    transformer = generateSHA256Id(pidXml, &quot;patientRole&quot;, &quot;patientResourceId&quot;, transformer);
-    
-    // Consent
-    var consentObxXml = &quot;&quot;;
-    for each (var obx in hl7Xml.OBX) {	
-	    var obx31 = obx[&quot;OBX.3&quot;][&quot;OBX.3.1&quot;].toString().trim();	
-	    var obx32 = obx[&quot;OBX.3&quot;][&quot;OBX.3.2&quot;].toString().trim().toLowerCase();	
-	    if (obx31 == &quot;105511-0&quot; || obx32 == &quot;ahc-hrsn patient consent&quot;) {	
-	        consentObxXml = obx.toXMLString();
-	        break;
-	    }
-    }	
-    if (consentObxXml == &quot;&quot;) {
-	    logger.info(&quot;No matching consent OBX found.&quot;);
-	
-	    // Use first OBX if available
-	    if (hl7Xml.OBX.length() &gt; 0) {	
-	        consentObxXml = hl7Xml.OBX[0].toXMLString();	
-	    } else {	
-	        logger.info(&quot;No OBX segments present in HL7 message.&quot;);
-	    }
-    }
-    transformer = generateSHA256Id(consentObxXml, &quot;consent&quot;, &quot;consentResourceId&quot;, transformer, currentTimestamp);
-
-    // Organization
-    var orc22 = &quot;&quot;;
-    var orc23 = &quot;&quot;;
-    if (hl7Xml.ORC.length() &gt; 0) {
-	    orc22 = hl7Xml.ORC[0][&quot;ORC.22&quot;].toString();	
-	    orc23 = hl7Xml.ORC[0][&quot;ORC.23&quot;].toString();	
-    } else {	
-	    logger.info(&quot;No ORC segment present in HL7 message.&quot;);
-    }
-    var organizationName = (channelMap.get(&apos;OrganizationName&apos;) || &quot;&quot;).trim();
-    if (!organizationName) {organizationName = hl7Xml.MSH[&quot;MSH.6&quot;][&quot;MSH.6.1&quot;].toString().trim(); }
-    var orgKey =
-	        organizationName +
-	        (channelMap.get(&apos;organizationNPI&apos;) || &quot;&quot;) +
-	        (channelMap.get(&apos;organizationTIN&apos;) || &quot;&quot;) +
-	        orc22 +
-        	   orc23;
-    transformer = generateSHA256Id(orgKey, &quot;Author&quot;, &quot;organizationResourceId&quot;, transformer);
-    
-    // Encounter
-    var encounterXml = hl7Xml.PV1; // Extract only PV1 segment and Convert PV1 XML back to string
-    var encounterEffectiveTime = encounterXml.PV1[&quot;PV1.44&quot;][&quot;PV1.44.1&quot;].toString() + // Start Time
-      		  			   encounterXml.PV1[&quot;PV1.45&quot;][&quot;PV1.45.1&quot;].toString(); // End Time
-    transformer = generateSHA256Id(encounterXml, &quot;encounter&quot;, &quot;encounterResourceId&quot;, transformer, encounterEffectiveTime);
-
-    // Sexual Orientation
-    var soXml = &quot;&quot;;
-    for each (var obx in hl7Xml.OBX) {
-	    var code = obx[&quot;OBX.3&quot;][&quot;OBX.3.1&quot;].toString();	
-	    if (code == &quot;76690-7&quot;) {	
-	        soXml = obx.toXMLString();	
-	        break;
-	    }
-    }
-    // Fallback handling
-    if (soXml == &quot;&quot;) {	
-	    logger.info(&quot;No matching Sexual Orientation Segment found.&quot;);
-	    	
-	    // Use first OBX if available
-	    if (hl7Xml.OBX.length() &gt; 0) {	
-	        soXml = hl7Xml.OBX[0].toXMLString();	
-	    } else {	
-	        logger.info(&quot;No OBX segments present in HL7 message.&quot;);
-	    }
-    }
-    //transformer = generateSHA256Id(soXml, &quot;sexualOrientation&quot;, &quot;sexualOrientationResourceId&quot;, transformer);
-    transformer = generateCompactSha256(&quot;sexualOrientation&quot; + soXml, &quot;sexualOrientation&quot;, &quot;sexualOrientationResourceId&quot;, transformer);
-
-    // Observations
-    var observationsXml = &quot;&quot;;
-    if (hl7Xml.OBX.length() &gt; 0) {
-    		observationsXml = hl7Xml.OBX[0].toXMLString(); // Extract only first OBX segment and Convert OBX XML back to string
-    } else {
-    		logger.info(&quot;No OBX segments present in HL7 message.&quot;);
-    }
-    //transformer = generateSHA256Id(observationsXml, &quot;observations&quot;, &quot;observationResourceSha256Id&quot;, transformer);
-    transformer = generateCompactSha256(&quot;observations&quot; + observationsXml, &quot;observations&quot;, &quot;observationResourceSha256Id&quot;, transformer);
-
-    // Grouper Observation
-    /*var selectedObr = null;
-    var grouperObsXml = &quot;&quot;;
-    for each (var obr in hl7Xml.OBR) {		    
-	    var obr26 = obr[&quot;OBR.26&quot;][&quot;OBR.26.1&quot;].toString(); // Get OBR.26.1 value	    
-	    var code = obr26.split(&quot;&amp;&quot;)[0];  // Extract code before &amp;	
-	    if (
-	        code == &quot;96777-8&quot; ||
-	        code == &quot;97023-6&quot; ||
-	        code == &quot;NYSAHCHRSN&quot; ||
-	        code == &quot;NYS-AHC-HRSN&quot;
-	    ) {
-	        selectedObr = obr;
-	        break;
-	    }
-    }	
-    if (selectedObr != null) {	
-	    grouperObsXml = selectedObr.toXMLString();
-    } else if (hl7Xml.OBR.length() &gt; 0) {	    
-	    grouperObsXml = hl7Xml.OBR[0].toXMLString();	 // Extract only first OBR segment and Convert OBR XML back to string
-    } else {
-    	    logger.info(&quot;No OBR Segment found.&quot;);
-    }*/
-	var grouperObsXml = &quot;&quot;;
-	
-	// Allowed Question Codes
-	var allowedCodes = {
-	    &quot;71802-3&quot;: true,
-	    &quot;96778-6&quot;: true,
-	    &quot;96779-4&quot;: true,
-	    &quot;88122-7&quot;: true,
-	    &quot;88123-5&quot;: true,
-	    &quot;93030-5&quot;: true,
-	    &quot;96780-2&quot;: true,
-	    &quot;96782-8&quot;: true,
-	    &quot;95618-5&quot;: true,
-	    &quot;95617-7&quot;: true,
-	    &quot;95616-9&quot;: true,
-	    &quot;95615-1&quot;: true,
-	    &quot;95614-4&quot;: true
-	};
-	
-	// Get all HL7 child segments in order
-	var segments = hl7Xml.children();	
-	for (var i = 0; i &lt; segments.length(); i++) {	
-	    var segment = segments[i];
-	
-	    // Process only OBR
-	    if (segment.name() == &quot;OBR&quot;) {	
-	        var obr26 = &quot;&quot;;	
-	        if (segment[&quot;OBR.26&quot;] &amp;&amp; segment[&quot;OBR.26&quot;][&quot;OBR.26.1&quot;]) {
-	            obr26 = segment[&quot;OBR.26&quot;][&quot;OBR.26.1&quot;].toString().trim();
-	        }
-	
-	        // Extract screening code
-	        var screeningCode = &quot;&quot;;	
-	        if (obr26.indexOf(&quot;&amp;&quot;) &gt;= 0) {
-	            screeningCode = obr26.split(&quot;&amp;&quot;)[0].trim();
-	        } else {
-	            screeningCode = obr26;
-	        }
-	
-	        // OBR.26 must not be empty
-	        if (screeningCode != &quot;&quot;) {	
-	            var hasValidChildObx = false;
-	
-	            // Check following segments until next OBR
-	            for (var j = i + 1; j &lt; segments.length(); j++) {
-	                var childSegment = segments[j];
-	
-	                // Stop at next OBR
-	                if (childSegment.name() == &quot;OBR&quot;) {
-	                    break;
-	                }
-	
-	                // Process OBX
-	                if (childSegment.name() == &quot;OBX&quot;) {
-	                    var obx31 = childSegment[&quot;OBX.3&quot;][&quot;OBX.3.1&quot;].toString().trim();
-	                    var obx51 = childSegment[&quot;OBX.5&quot;][&quot;OBX.5.1&quot;].toString().trim();
-	                    if (
-	                        allowedCodes[obx31] === true &amp;&amp;
-	                        obx51 != &quot;&quot; &amp;&amp;
-	                        obx51 != &quot;UNK&quot;
-	                    ) {
-	                        hasValidChildObx = true;
-	                        break;
-	                    }
-	                }
-	            }
-	
-	            // First valid Grouper OBR
-	            if (hasValidChildObx) {
-	                grouperObsXml = segment.toXMLString();
-	                break;
-	            }
-	        }
-	    }
-	}
-    //transformer = generateSHA256Id(grouperObsXml, &quot;groupObservations&quot;, &quot;grouperObservationResourceSha256Id&quot;, transformer, channelMap.get(&apos;observations_Resource_ID&apos;));
-	transformer = generateCompactSha256((channelMap.get(&apos;observations_Resource_ID&apos;) || &apos;&apos;) + grouperObsXml, &quot;groupObservations&quot;, &quot;grouperObservationResourceSha256Id&quot;, transformer);
-     transformer.setParameter(&quot;baseFhirUrl&quot;, channelMap.get(&apos;baseFhirUrl&apos;));
-
-	getConsentResourceStatus(rawTransformedData);	
-	getObservationCategoryCodes(transformer, rawTransformedData);
-	getMultipleAnswersForComponent(transformer, rawTransformedData);
-    
-
-    // Transform
-    var xmlInputStream = new java.io.StringReader(rawTransformedData);
-    var xmlOutputStream = new java.io.StringWriter();
-    var input = new javax.xml.transform.stream.StreamSource(xmlInputStream);
-    var output = new javax.xml.transform.stream.StreamResult(xmlOutputStream);
-
-    try {
-    			transformer.transform(input, output);&#xd;		&#xd;			// Store the transformed XML in the channel map&#xd;			var hl7FhirBundle = xmlOutputStream.toString();&#xd;			channelMap.put(&apos;hl7_fhir_bundle&apos;, hl7FhirBundle);&#xd;			&#xd;&#xd;			var jsonObject = JSON.parse(hl7FhirBundle); // Parse the string into an object&#xd;			var cleanedJsonString = JSON.stringify(jsonObject, removeEmptyValues, 2);&#xd;			
-
-
-	// Store the transformed XML in the channel map
-			var hl7FhirBundle = xmlOutputStream.toString();
-			channelMap.put(&apos;hl7_fhir_bundle&apos;, hl7FhirBundle);
-			
-
-			var jsonObject = JSON.parse(hl7FhirBundle); // Parse the string into an object
-			var cleanedJsonString = JSON.stringify(jsonObject, removeEmptyValues, 2);
-			//logger.info(&quot;Cleaned JSON : &quot; + cleanedJsonString);
-			
-			//Save Converted FHIR
-			     
-			     var operation = &quot;saveConversionSuccess&quot;;
-			     var result = saveHL7Payload(
-				    interactionId,
-				   channelMap.get(&apos;tenantId&apos;),
-				   requestedPath,
-				   cleanedJsonString,
-				   operation,
-				   null,
-				   channelMap.get(&apos;userAgent&apos;),
-				   channelMap.get(&apos;fileName&apos;)
-				);
-			&#xd;		} catch (e) {
-			var errorMsg = &quot;Error processing XML file upload: &quot; + e.message;	
-        		// Failure: Return an OperationOutcome JSON response for general errors
-		    responseMap.put(&apos;finalResponse&apos;, JSON.stringify(getJsonInvalidOperationOutcome(errorMsg, &quot;exception&quot;)));
-
-		    try {
-		        	  var operation = &quot;saveValidationFailed&quot;;
-		            saveHL7Payload(interactionId, tenantId, requestedPath, getOutcome(errorMsg, &quot;error&quot;, &quot;unexpected-error&quot;, interactionId), operation,null,channelMap.get(&apos;userAgent&apos;),channelMap.get(&apos;fileName&apos;));
-		            logger.info(logPrefix + &quot;Successfully saved validation failure information&quot;);
-		        } catch (saveError) {
-		            logger.error(logPrefix + &quot;Failed to save validation failure: &quot; + saveError.message);
-		        }
-			        &#xd;		    logger.error(logPrefix + &quot;Error during HL7 FHIR bundle transformation: &quot; + e);&#xd;		    throw e;&#xd;		}
-
-		// Convert the XML document to JSON
-		const jsonResult = cleanedJsonString;
-		channelMap.put(&apos;jsonResult&apos;, jsonResult);
-		responseMap.put(&apos;finalResponse&apos;, JSON.stringify(jsonResult));
- 
-    
-
-    channelMap.put(&apos;xslt_result&apos;, cleanedJsonString);
-    logger.info(
-    logPrefix +
-    &quot;FHIR conversion completed. &quot; +
-    &quot;endpoint=&quot; + channelMap.get(&quot;endpoint&quot;) +
-    &quot;, contextPath=&quot; + sourceMap.get(&quot;contextPath&quot;) +
-    &quot;, jsonResult available=&quot; +
-    (channelMap.get(&quot;jsonResult&quot;) != null)
-);
-    return cleanedJsonString;
-
-} catch (e) {
-    var errorMsg = &quot;Error during XSLT transformation: &quot; + e.message + &quot;\nDetails: &quot; + e;
-    logger.error(logPrefix + errorMsg);
-
-	try {
-		 var operation = &quot;saveValidationFailed&quot;;
-		 saveHL7Payload(interactionId, tenantId, requestedPath, getOutcome(errorMsg, &quot;error&quot;, &quot;unexpected-error&quot;, interactionId), operation,null,channelMap.get(&apos;userAgent&apos;),channelMap.get(&apos;fileName&apos;));
-		  logger.info(logPrefix + &quot;Successfully saved validation failure information&quot;);
-		} catch (saveError) {
-		    logger.error(logPrefix + &quot;Failed to save validation failure: &quot; + saveError.message);
-		}
-    
-    channelMap.put(&apos;xslt_result&apos;, errorMsg);
-    throw e;
-}
-}
-
-function removeEmptyValues(key, value) {   
-// Remove values that are empty strings, null, undefined, or empty objects/arrays   
-if (value === &quot;&quot; || value === null || value === undefined ||       
-(typeof value === &quot;object&quot; &amp;&amp; Object.keys(value).length === 0) ||       
-(Array.isArray(value) &amp;&amp; value.length === 0)) {     
-return undefined;  
-}   
-return value;
+    // 2. convert to FHIR (uses connectorMessage.getTransformedData(), saves &apos;Converted to FHIR&apos;)
+    var isConvertedToFhir = convert_to_fhir(interactionId, tenantId, requestedPath);
+    logger.info(logPrefix + &quot; Conversion Status: &quot; + isConvertedToFhir);
 }</script>
+          </com.mirth.connect.plugins.javascriptstep.JavaScriptStep>
+          <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.9.0">
+            <name>Replay Endpoint Processing</name>
+            <sequenceNumber>5</sequenceNumber>
+            <enabled>true</enabled>
+            <script>// ---------- helper: restore the original request&apos;s headers into channelMap ----------
+// The conversion/validation helpers read patientCIN, organizationNPI, ... from channelMap.
+// For a live request they come from the HTTP headers; for a replay they come from the
+// &apos;elaboration&apos; saved with the &apos;Original HL7 Payload&apos; (getHeaderValues()).
+function replay_restore_request_context(bundle) {
+    var el = bundle.elaboration;
+    if (typeof el === &quot;string&quot;) {
+        try { el = JSON.parse(el); } catch (pe) { el = null; }
+    }
+    var h = (el != null &amp;&amp; el.headers != null) ? el.headers : {};
+
+    function setOrClear(key, value) {
+        if (value != null &amp;&amp; String(value).trim() !== &quot;&quot;) { channelMap.put(key, String(value).trim()); }
+        else { channelMap.remove(key); }   // never carry a value over from the previous bundle
+    }
+    setOrClear(&apos;patientCIN&apos;,       h.CIN);
+    setOrClear(&apos;organizationNPI&apos;,  h.NPI);
+    setOrClear(&apos;organizationTIN&apos;,  h.TIN);
+    setOrClear(&apos;facilityID&apos;,       h.FacilityID);
+    setOrClear(&apos;encounterType&apos;,    h.EncounterType);
+    setOrClear(&apos;OrganizationName&apos;, h.OrganizationName);
+    setOrClear(&apos;SeverityLevel&apos;,    h.ValidationSeverityLevel);
+    setOrClear(&apos;X-TechBD-Part2&apos;,   h.Part2);   setOrClear(&apos;XTechBDPart2&apos;,  h.Part2);
+    setOrClear(&apos;X-TechBD-OMH&apos;,     h.OMH);     setOrClear(&apos;XTechBDOMH&apos;,    h.OMH);
+    setOrClear(&apos;X-TechBD-OPWDD&apos;,   h.OPWDD);   setOrClear(&apos;XTechBDOPWDD&apos;,  h.OPWDD);
+    setOrClear(&apos;fileName&apos;,         h.file_name);
+
+    // keep the current value when the original request did not store one
+    if (h.BaseFHIRURL != null &amp;&amp; String(h.BaseFHIRURL).trim() !== &quot;&quot;) { channelMap.put(&apos;baseFhirUrl&apos;, String(h.BaseFHIRURL).trim()); }
+    if (h.userAgent   != null &amp;&amp; String(h.userAgent).trim()   !== &quot;&quot;) { channelMap.put(&apos;userAgent&apos;,  String(h.userAgent).trim()); }
+
+    channelMap.put(&apos;fileName&apos;, bundle.file_name == null ? &quot;&quot; : String(bundle.file_name));
+}
+
+/**
+ * Converts HL7 v2 pipe text to the XML form that the Destination 1 transformer (HL7V2 -&gt; XML) produces,
+ * i.e. what connectorMessage.getTransformedData() returns for a live request.
+ */
+function hl7_text_to_xml(hl7Text) {
+    function esc(s) { return String(s).replace(/&amp;/g, &quot;&amp;amp;&quot;).replace(/&lt;/g, &quot;&amp;lt;&quot;).replace(/&gt;/g, &quot;&amp;gt;&quot;); }
+
+    var text = String(hl7Text == null ? &quot;&quot; : hl7Text);
+    var start = text.indexOf(&quot;MSH&quot;);
+    if (start &lt; 0) { throw new Error(&quot;No MSH segment found in the HL7 payload text.&quot;); }
+    text = text.substring(start).replace(/\r\n|\n/g, &quot;\r&quot;);
+
+    var lines = text.split(&quot;\r&quot;);
+    var fs = &quot;|&quot;, cs = &quot;^&quot;, rs = &quot;~&quot;, ss = &quot;&amp;&quot;;
+    var head = lines[0];
+    if (head.length &gt;= 8) {
+        fs = head.charAt(3);
+        var encEnd = head.indexOf(fs, 4);
+        var enc = head.substring(4, encEnd &lt; 0 ? head.length : encEnd);
+        if (enc.length &gt;= 1) { cs = enc.charAt(0); }
+        if (enc.length &gt;= 2) { rs = enc.charAt(1); }
+        if (enc.length &gt;= 4) { ss = enc.charAt(3); }
+    }
+
+    var out = [&quot;&lt;HL7Message&gt;&quot;];
+    for (var i = 0; i &lt; lines.length; i++) {
+        var line = lines[i];
+        if (line == null || line.replace(/\s+/g, &quot;&quot;) === &quot;&quot;) { continue; }
+        var parts = line.split(fs);
+        var seg = parts[0].replace(/\s+/g, &quot;&quot;);
+        if (!/^[A-Z0-9]{3}$/.test(seg)) { continue; }
+
+        out.push(&quot;&lt;&quot; + seg + &quot;&gt;&quot;);
+        var first = 1;
+        if (seg === &quot;MSH&quot;) {
+            out.push(&quot;&lt;MSH.1&gt;&quot; + esc(fs) + &quot;&lt;/MSH.1&gt;&quot;);
+            if (parts.length &gt; 1 &amp;&amp; parts[1] !== &quot;&quot;) { out.push(&quot;&lt;MSH.2&gt;&quot; + esc(parts[1]) + &quot;&lt;/MSH.2&gt;&quot;); }
+            first = 2;
+        }
+        for (var f = first; f &lt; parts.length; f++) {
+            var fieldNo = (seg === &quot;MSH&quot;) ? f + 1 : f;
+            if (parts[f] === &quot;&quot;) { continue; }
+            var reps = parts[f].split(rs);
+            for (var r = 0; r &lt; reps.length; r++) {
+                if (reps[r] === &quot;&quot;) { continue; }
+                var comps = reps[r].split(cs);
+                var fname = seg + &quot;.&quot; + fieldNo;
+                var body = &quot;&quot;;
+                for (var c = 0; c &lt; comps.length; c++) {
+                    if (comps[c] === &quot;&quot;) { continue; }
+                    var cname = fname + &quot;.&quot; + (c + 1);
+                    if (comps[c].indexOf(ss) &gt;= 0) {
+                        var subs = comps[c].split(ss);
+                        var inner = &quot;&quot;;
+                        for (var s = 0; s &lt; subs.length; s++) {
+                            if (subs[s] === &quot;&quot;) { continue; }
+                            inner += &quot;&lt;&quot; + cname + &quot;.&quot; + (s + 1) + &quot;&gt;&quot; + esc(subs[s]) + &quot;&lt;/&quot; + cname + &quot;.&quot; + (s + 1) + &quot;&gt;&quot;;
+                        }
+                        body += &quot;&lt;&quot; + cname + &quot;&gt;&quot; + inner + &quot;&lt;/&quot; + cname + &quot;&gt;&quot;;
+                    } else {
+                        body += &quot;&lt;&quot; + cname + &quot;&gt;&quot; + esc(comps[c]) + &quot;&lt;/&quot; + cname + &quot;&gt;&quot;;
+                    }
+                }
+                if (body !== &quot;&quot;) { out.push(&quot;&lt;&quot; + fname + &quot;&gt;&quot; + body + &quot;&lt;/&quot; + fname + &quot;&gt;&quot;); }
+            }
+        }
+        out.push(&quot;&lt;/&quot; + seg + &quot;&gt;&quot;);
+    }
+    out.push(&quot;&lt;/HL7Message&gt;&quot;);
+    return out.join(&quot;&quot;);
+}
+
+var requestedPath = String(sourceMap.get(&apos;contextPath&apos;)).split(&quot;?&quot;)[0].replace(/\/$/, &quot;&quot;);
+
+if (requestedPath == &quot;/replay/hl7v2/&quot; || requestedPath == &quot;/replay/hl7v2&quot;) {
+	channelMap.put(&quot;endpoint&quot;, &quot;replay&quot;);
+    // dest_replay (HTTP Sender) is accepted only when at least one valid FHIR bundle is generated in this replay
+    channelMap.put(&quot;fhirBundleGenerated&quot;, &quot;false&quot;);
+
+    var replayId  = generateUuid().toString();
+    channelMap.put(&quot;replayID&quot;, replayId);
+    var rLog      = &quot;[CHANNEL: &quot; + channelName + &quot;][HL7 REPLAY &quot; + replayId + &quot;] &quot;;
+    var startDate = channelMap.get(&quot;startDate&quot;);
+    var endDate   = channelMap.get(&quot;endDate&quot;);
+    var tenantId  = channelMap.get(&quot;tenantId&quot;);
+    var tenantFilter = (tenantId == null || String(tenantId).trim() === &quot;&quot;) ? null : String(tenantId).trim();
+    var headerInteractionID  = channelMap.get(&quot;interactionID&quot;); 
+    var interactionIDFilter = (headerInteractionID == null || String(headerInteractionID).trim() === &quot;&quot;) ? null : String(headerInteractionID).trim();
+
+    // 1. Get all the HL7 records with missing natures
+    try {
+        var result = replay_getBundlesWithMissingNatures(&apos;HL7V2&apos;, String(startDate), String(endDate), tenantFilter, &apos;HL7V2&apos;, interactionIDFilter);
+        var bundleList = (result != null &amp;&amp; result.bundles != null) ? result.bundles : [];
+
+    } catch (e) {
+        logger.error(rLog + &quot; replay_getBundlesWithMissingNatures failed: &quot; + e);
+        throw e;
+    }
+
+    var total = bundleList.length;
+    var succeeded = 0;
+    var failed = 0;
+    var fhirBundlesGenerated = 0;
+
+    if (total == 0) {
+        var emptyResponse = {
+            replay_id: replayId,
+            total_bundles: 0,
+            message: &quot;No bundles to replay during this period.&quot;
+        };
+        responseMap.put(&quot;finalResponse&quot;, JSON.stringify(emptyResponse));
+
+    } else {
+        // 2. Process every bundle in the main thread (no Thread/Runnable)
+        for (var i = 0; i &lt; total; i++) {                        
+            var hl7_bundle          = bundleList[i];  // each element IS the bundle object	
+            var bundle_id           = hl7_bundle.bundle_id;
+            var tenant_id           = hl7_bundle.tenant_id;
+            var tenant_name         = hl7_bundle.tenant_name;
+            var hub_interaction_id  = hl7_bundle.hub_interaction_id;
+            var bundleUri           = hl7_bundle.uri || &quot;/hl7v2/Bundle/&quot;;      // keep the original uri on the rows we save
+            var hl7_payload_text    = hl7_bundle.hl7_payload_text;
+            var missing_natures     = hl7_bundle.missing_natures || [];
+            var status              = &quot;Success&quot;;
+            var errorMessage        = &quot;&quot;;
+            //var newOFPDetails       = null;
+            var replayedNatures     = [];     // natures replayed successfully for this bundle
+            channelMap.remove(&quot;jsonResult&quot;);  // never carry the previous bundle&apos;s FHIR bundle over
+
+            try {
+                logger.info(rLog + &quot;Processing interaction &quot; + hub_interaction_id + &quot;, missing natures: &quot; + JSON.stringify(missing_natures));
+
+                if (hl7_payload_text == null || String(hl7_payload_text).trim() === &quot;&quot;) {
+                    throw &quot;The &apos;Original HL7 Payload&apos; text is missing, so this interaction cannot be replayed&quot;;
+                }
+
+                replay_restore_request_context(hl7_bundle);
+
+                // 1. HL7 Validation Result
+                //    If &apos;HL7 Validation Result&apos; is missing, validate the hl7_payload_text. Then save the nature.
+                //    - replayedNatures gets the nature whenever the validation was performed (success OR failure),
+                //      because a &apos;HL7 Validation Result&apos; row is saved either way.
+                //    - validationSucceeded is true only for VALIDATION_SUCCESS and decides whether to convert.
+                var validationSucceeded = false;
+
+                if (missing_natures.indexOf(&quot;HL7 Validation Result&quot;) !== -1) {
+                    try {
+                        validationSucceeded = (validate_hl7_payload_text(hl7_payload_text, hub_interaction_id, tenant_name, bundleUri) === true);
+                    } catch (validationError) {
+                        validationSucceeded = false;
+                        status = &quot;Failed&quot;;
+                        errorMessage = validationError.message ? String(validationError.message) : String(validationError);
+                        logger.error(rLog + &quot;Validation failed for &quot; + hub_interaction_id + &quot;: &quot; + errorMessage);
+                    }
+                    replayedNatures.push(&quot;HL7 Validation Result&quot;);    // validated, whatever the result
+                } else {
+                    // a validation result already exists; the discovery query excludes interactions
+                    // whose validation FAILED, so an existing result here is a success
+                    validationSucceeded = true;
+                }
+
+                // 2. Converted to FHIR
+                //    If &apos;Converted to FHIR&apos; is missing AND the validation succeeded, convert the payload to FHIR, then save the nature.
+                if (missing_natures.indexOf(&quot;Converted to FHIR&quot;) !== -1) {
+                    if (validationSucceeded) {
+                        var isConvertedToFhir = convert_to_fhir(hub_interaction_id, tenant_name, bundleUri, hl7_text_to_xml(hl7_payload_text));
+                        var jsonResult = channelMap.get(&quot;jsonResult&quot;);    // set by convert_to_fhir only when a bundle was produced
+                        if (isConvertedToFhir &amp;&amp; jsonResult != null &amp;&amp; String(jsonResult).trim() !== &quot;&quot;) {
+                            replayedNatures.push(&quot;Converted to FHIR&quot;);
+                            fhirBundlesGenerated++;
+                            channelMap.put(&quot;fhirBundleGenerated&quot;, &quot;true&quot;);   // lets dest_replay run
+                        }
+                    } else {
+                        logger.info(rLog + &quot;Skipping &apos;Converted to FHIR&apos; for &quot; + hub_interaction_id + &quot;: validation was not successful.&quot;);
+                    }
+                }
+
+            } catch (e) {
+                status = &quot;Failed&quot;;
+                if (e.javaException) { errorMessage = String(e.javaException.getMessage()); }
+                else if (e.message)  { errorMessage = String(e.message); }
+                else                 { errorMessage = String(e); }
+                logger.error(rLog + &quot;Replay failed for &quot; + hub_interaction_id + &quot;: &quot; + errorMessage);
+
+            } finally {
+                // Save the bundle details with the natures replayed successfully into the missing_bundles_replay_details table and update the replay_on and replay_status columns of sat_fhir_interaction table for the newly inserted/updated rows.
+                // Save the details (without the large payload / elaboration).
+                try {
+                    var slim = {};
+                    for (var k in hl7_bundle) {
+                        if (k != &quot;hl7_payload_text&quot; &amp;&amp; k != &quot;elaboration&quot;) { slim[k] = hl7_bundle[k]; }
+                    }
+                    replay_saveMissingNatureMasterDetails(replayId, slim, replayedNatures);
+                } catch (saveErr) {
+                    logger.error(rLog + &quot;Saving replay details failed for &quot; + hub_interaction_id + &quot;: &quot; + saveErr);
+                }
+                logger.info(&quot;Bundle &apos;&quot; + bundle_id + &quot;&apos; status: &quot; + status
+                    + &quot;, replayed natures: &quot; + JSON.stringify(replayedNatures));
+            }
+
+            if (status == &quot;Success&quot;) { succeeded++; } else { failed++; }
+        }
+
+        var summary = {
+            replay_id: replayId,
+            total_bundles: total,
+            message: &quot;HL7 replay completed. The FHIR replay was requested. Please refer to the Hub UI Interactions for detailed status.&quot;
+            /*succeeded: succeeded,
+            failed: failed,
+            fhir_bundles_generated: fhirBundlesGenerated,
+            message: fhirBundlesGenerated &gt; 0
+                ? &quot;HL7 replay completed. The FHIR replay was requested. Please refer to the Hub UI Interactions for detailed status.&quot;
+                : &quot;HL7 replay completed. No valid FHIR bundle was generated, so the FHIR replay was not requested.&quot;*/
+        };
+        //logger.info(rLog + &quot;Replay Result: &quot; + JSON.stringify(summary));
+        responseMap.put(&quot;finalResponse&quot;, JSON.stringify(summary));
+    }
+}
+</script>
           </com.mirth.connect.plugins.javascriptstep.JavaScriptStep>
         </elements>
         <inboundTemplate encoding="base64"></inboundTemplate>
@@ -2395,7 +2523,23 @@ return value;
         </outboundProperties>
       </responseTransformer>
       <filter version="26.9.0">
-        <elements/>
+        <elements>
+          <com.mirth.connect.plugins.rulebuilder.RuleBuilderRule version="26.9.0">
+            <name>Accept message if &quot;sourceMap.get(&apos;contextPath&apos;)&quot; equals &apos;/hl7v2/Bundle&apos; or &apos;/hl7v2/Bundle/&apos; or &apos;/hl7v2/Bundle/$validate&apos; or &apos;/hl7v2/Bundle/$validate/&apos; or &apos;/replay/hl7v2&apos; or &apos;/replay/hl7v2/&apos;</name>
+            <sequenceNumber>0</sequenceNumber>
+            <enabled>true</enabled>
+            <field>sourceMap.get(&apos;contextPath&apos;)</field>
+            <condition>EQUALS</condition>
+            <values>
+              <string>&apos;/hl7v2/Bundle&apos;</string>
+              <string>&apos;/hl7v2/Bundle/&apos;</string>
+              <string>&apos;/hl7v2/Bundle/$validate&apos;</string>
+              <string>&apos;/hl7v2/Bundle/$validate/&apos;</string>
+              <string>&apos;/replay/hl7v2&apos;</string>
+              <string>&apos;/replay/hl7v2/&apos;</string>
+            </values>
+          </com.mirth.connect.plugins.rulebuilder.RuleBuilderRule>
+        </elements>
       </filter>
       <transportName>Channel Writer</transportName>
       <mode>DESTINATION</mode>
@@ -2653,6 +2797,208 @@ return value;
       <enabled>true</enabled>
       <waitForPrevious>true</waitForPrevious>
     </connector>
+    <connector version="26.9.0">
+      <metaDataId>3</metaDataId>
+      <name>dest_replay</name>
+      <properties class="com.mirth.connect.connectors.http.HttpDispatcherProperties" version="26.9.0">
+        <pluginProperties/>
+        <destinationConnectorProperties version="26.9.0">
+          <queueEnabled>false</queueEnabled>
+          <sendFirst>false</sendFirst>
+          <retryIntervalMillis>10000</retryIntervalMillis>
+          <regenerateTemplate>false</regenerateTemplate>
+          <retryCount>0</retryCount>
+          <rotate>false</rotate>
+          <includeFilterTransformer>false</includeFilterTransformer>
+          <threadCount>1</threadCount>
+          <threadAssignmentVariable></threadAssignmentVariable>
+          <validateResponse>false</validateResponse>
+          <resourceIds class="linked-hash-map">
+            <entry>
+              <string>Default Resource</string>
+              <string>[Default Resource]</string>
+            </entry>
+          </resourceIds>
+          <queueBufferSize>1000</queueBufferSize>
+          <reattachAttachments>true</reattachAttachments>
+        </destinationConnectorProperties>
+        <host>${fhirReplayApiUrl}</host>
+        <useProxyServer>false</useProxyServer>
+        <proxyAddress></proxyAddress>
+        <proxyPort></proxyPort>
+        <method>post</method>
+        <headers class="linked-hash-map">
+          <entry>
+            <string>X-TechBD-Tenant-ID</string>
+            <list>
+              <string>${tenantId}</string>
+            </list>
+          </entry>
+          <entry>
+            <string>X-TechBD-StartDate</string>
+            <list>
+              <string>${startDate}</string>
+            </list>
+          </entry>
+          <entry>
+            <string>X-TechBD-EndDate</string>
+            <list>
+              <string>${endDate}</string>
+            </list>
+          </entry>
+          <entry>
+            <string>X-TechBD-Interaction-ID</string>
+            <list>
+              <string>${interactionID}</string>
+            </list>
+          </entry>
+          <entry>
+            <string>X-TechBD-Source-Type</string>
+            <list>
+              <string>HL7V2</string>
+            </list>
+          </entry>
+          <entry>
+            <string>X-TechBD-Replay-ID</string>
+            <list>
+              <string>${replayID}</string>
+            </list>
+          </entry>
+        </headers>
+        <parameters class="linked-hash-map">
+          <entry>
+            <string>source</string>
+            <list>
+              <string>HL7V2</string>
+            </list>
+          </entry>
+        </parameters>
+        <useHeadersVariable>false</useHeadersVariable>
+        <headersVariable></headersVariable>
+        <useParametersVariable>false</useParametersVariable>
+        <parametersVariable></parametersVariable>
+        <responseXmlBody>false</responseXmlBody>
+        <responseParseMultipart>true</responseParseMultipart>
+        <responseIncludeMetadata>false</responseIncludeMetadata>
+        <responseBinaryMimeTypes>application/fhir+json</responseBinaryMimeTypes>
+        <responseBinaryMimeTypesRegex>true</responseBinaryMimeTypesRegex>
+        <multipart>false</multipart>
+        <useAuthentication>false</useAuthentication>
+        <authenticationType>Basic</authenticationType>
+        <usePreemptiveAuthentication>false</usePreemptiveAuthentication>
+        <username></username>
+        <password></password>
+        <content></content>
+        <contentType>application/fhir+json</contentType>
+        <dataTypeBinary>false</dataTypeBinary>
+        <charset>UTF-8</charset>
+        <socketTimeout>300000</socketTimeout>
+      </properties>
+      <transformer version="26.9.0">
+        <elements/>
+        <inboundDataType>HL7V2</inboundDataType>
+        <outboundDataType>RAW</outboundDataType>
+        <inboundProperties class="com.mirth.connect.plugins.datatypes.hl7v2.HL7v2DataTypeProperties" version="26.9.0">
+          <serializationProperties class="com.mirth.connect.plugins.datatypes.hl7v2.HL7v2SerializationProperties" version="26.9.0">
+            <handleRepetitions>true</handleRepetitions>
+            <handleSubcomponents>true</handleSubcomponents>
+            <useStrictParser>false</useStrictParser>
+            <useStrictValidation>false</useStrictValidation>
+            <stripNamespaces>false</stripNamespaces>
+            <segmentDelimiter>\r</segmentDelimiter>
+            <convertLineBreaks>true</convertLineBreaks>
+          </serializationProperties>
+          <deserializationProperties class="com.mirth.connect.plugins.datatypes.hl7v2.HL7v2DeserializationProperties" version="26.9.0">
+            <useStrictParser>false</useStrictParser>
+            <useStrictValidation>false</useStrictValidation>
+            <segmentDelimiter>\r</segmentDelimiter>
+          </deserializationProperties>
+          <batchProperties class="com.mirth.connect.plugins.datatypes.hl7v2.HL7v2BatchProperties" version="26.9.0">
+            <splitType>MSH_Segment</splitType>
+            <batchScript></batchScript>
+          </batchProperties>
+          <responseGenerationProperties class="com.mirth.connect.plugins.datatypes.hl7v2.HL7v2ResponseGenerationProperties" version="26.9.0">
+            <segmentDelimiter>\r</segmentDelimiter>
+            <successfulACKCode>AA</successfulACKCode>
+            <successfulACKMessage></successfulACKMessage>
+            <errorACKCode>AE</errorACKCode>
+            <errorACKMessage>An Error Occurred Processing Message.</errorACKMessage>
+            <rejectedACKCode>AR</rejectedACKCode>
+            <rejectedACKMessage>Message Rejected.</rejectedACKMessage>
+            <msh15ACKAccept>false</msh15ACKAccept>
+            <dateFormat>yyyyMMddHHmmss.SSS</dateFormat>
+          </responseGenerationProperties>
+          <responseValidationProperties class="com.mirth.connect.plugins.datatypes.hl7v2.HL7v2ResponseValidationProperties" version="26.9.0">
+            <successfulACKCode>AA,CA</successfulACKCode>
+            <errorACKCode>AE,CE</errorACKCode>
+            <rejectedACKCode>AR,CR</rejectedACKCode>
+            <validateMessageControlId>true</validateMessageControlId>
+            <originalMessageControlId>Destination_Encoded</originalMessageControlId>
+            <originalIdMapVariable></originalIdMapVariable>
+          </responseValidationProperties>
+        </inboundProperties>
+        <outboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
+            <splitType>JavaScript</splitType>
+            <batchScript></batchScript>
+          </batchProperties>
+        </outboundProperties>
+      </transformer>
+      <responseTransformer version="26.9.0">
+        <elements/>
+        <inboundDataType>RAW</inboundDataType>
+        <outboundDataType>RAW</outboundDataType>
+        <inboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
+            <splitType>JavaScript</splitType>
+            <batchScript></batchScript>
+          </batchProperties>
+        </inboundProperties>
+        <outboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
+            <splitType>JavaScript</splitType>
+            <batchScript></batchScript>
+          </batchProperties>
+        </outboundProperties>
+      </responseTransformer>
+      <filter version="26.9.0">
+        <elements>
+          <com.mirth.connect.plugins.rulebuilder.RuleBuilderRule version="26.9.0">
+            <name>Accept message if &quot;$(&apos;endpoint&apos;)&quot; equals &apos;replay&apos;</name>
+            <sequenceNumber>0</sequenceNumber>
+            <enabled>true</enabled>
+            <field>$(&apos;endpoint&apos;)</field>
+            <condition>EQUALS</condition>
+            <values>
+              <string>&apos;replay&apos;</string>
+            </values>
+          </com.mirth.connect.plugins.rulebuilder.RuleBuilderRule>
+          <com.mirth.connect.plugins.rulebuilder.RuleBuilderRule version="26.9.0">
+            <name>Accept message if &quot;sourceMap.get(&apos;contextPath&apos;)&quot; equals &apos;/replay/hl7v2&apos; or &apos;/replay/hl7v2/&apos;</name>
+            <sequenceNumber>1</sequenceNumber>
+            <enabled>true</enabled>
+            <operator>AND</operator>
+            <field>sourceMap.get(&apos;contextPath&apos;)</field>
+            <condition>EQUALS</condition>
+            <values>
+              <string>&apos;/replay/hl7v2&apos;</string>
+              <string>&apos;/replay/hl7v2/&apos;</string>
+            </values>
+          </com.mirth.connect.plugins.rulebuilder.RuleBuilderRule>
+          <com.mirth.connect.plugins.javascriptrule.JavaScriptRule version="26.9.0">
+            <name>confirm_fhirBundleGenerated</name>
+            <sequenceNumber>2</sequenceNumber>
+            <enabled>false</enabled>
+            <operator>AND</operator>
+            <script>return String(channelMap.get(&apos;fhirBundleGenerated&apos;)) == &apos;true&apos;;</script>
+          </com.mirth.connect.plugins.javascriptrule.JavaScriptRule>
+        </elements>
+      </filter>
+      <transportName>HTTP Sender</transportName>
+      <mode>DESTINATION</mode>
+      <enabled>true</enabled>
+      <waitForPrevious>true</waitForPrevious>
+    </connector>
   </destinationConnectors>
   <preprocessingScript>globalChannelMap.put(&apos;channelName&apos;,channelName);
 
@@ -2749,27 +3095,6 @@ try {
 
 
 /********************************************
-    3️⃣ FETCH FHIR BUNDLE SUBMISSION API URL (Plain text)
-********************************************/
-try {
-    var fhirApiUrl = LookupHelper.get(&quot;Config&quot;, &quot;MC_FHIR_BUNDLE_SUBMISSION_API_URL&quot;);
-
-    fhirApiUrl = fhirApiUrl.trim(); 
-    if (!fhirApiUrl || fhirApiUrl.trim() === &quot;&quot;) {
-        throw &quot;Lookup Manager configuration for FHIR API URL returned an empty value.&quot;;
-    }
-
-    //channelMap.put(&quot;FHIR_API_URL&quot;, fhirApiUrl);
-    channelMap.put(&quot;fhirBundleSubmissionApiUrl&quot;, fhirApiUrl);
-
-} catch (e) {
-    logger.error(&quot;❌ Error fetching FHIR API URL: &quot; + e);
-    setErrorResponse(500, &quot;Failed to load FHIR API URL&quot;);
-    throw e;
-}
-
-
-/********************************************
     7️⃣ FETCH HUB UI URL (Plain text)
 ********************************************/
 // Retrieves the Hub UI URL used to populate the Access-Control-Allow-Origin header.
@@ -2810,12 +3135,14 @@ if(endpoint == &apos;bundle&apos;) {
 		responseMap.put(&apos;finalResponse&apos;, responseData);
 		
 	    // Log the response details
-	    logger.info(&quot;Response from &quot; + destinationName + &quot;:&quot;+&quot; Status Code: &quot; + responseStatus+&quot;Response Data: &quot; + responseData);
+	    logger.info(&quot;Response from &quot; + destinationName + &quot;:&quot;+&quot; Status Code: &quot; + responseStatus + &quot; Response Data: &quot; + responseData);
 	   
 	} else {
 	    logger.info(&quot;No response found for destination: &quot; + destinationName);
 	}
-}
+} else if(endpoint == &apos;replay&apos;) {
+
+}  
 return;</postprocessingScript>
   <deployScript>/****************************************************************************************
  * LOAD FHIR BASE URL &amp; PROFILE URLs USING LOOKUP HELPER ONLY
@@ -2972,6 +3299,45 @@ try {
     throw e; // Fail channel deployment
 }
 
+/********************************************
+    3️⃣ FETCH FHIR BUNDLE SUBMISSION API URL (Plain text)
+********************************************/
+try {
+    var fhirApiUrl = LookupHelper.get(&quot;Config&quot;, &quot;MC_FHIR_BUNDLE_SUBMISSION_API_URL&quot;);
+
+    fhirApiUrl = fhirApiUrl.trim(); 
+    if (!fhirApiUrl || fhirApiUrl.trim() === &quot;&quot;) {
+        throw &quot;Lookup Manager configuration for FHIR API URL returned an empty value.&quot;;
+    }
+
+    //channelMap.put(&quot;FHIR_API_URL&quot;, fhirApiUrl);
+    channelMap.put(&quot;fhirBundleSubmissionApiUrl&quot;, fhirApiUrl);
+
+} catch (e) {
+    logger.error(&quot;❌ Error fetching FHIR API URL: &quot; + e);
+    setErrorResponse(500, &quot;Failed to load FHIR API URL&quot;);
+    throw e;
+}
+
+/********************************************
+    3️⃣ FETCH FHIR REPLAY API URL (Plain text)
+********************************************/
+try {
+    var fhirReplayApiUrl = LookupHelper.get(&quot;Config&quot;, &quot;MC_FHIR_REPLAY_API_URL&quot;);
+
+    fhirReplayApiUrl = fhirReplayApiUrl.trim(); 
+    if (!fhirReplayApiUrl || fhirReplayApiUrl.trim() === &quot;&quot;) {
+        throw &quot;Lookup Manager configuration for FHIR Replay API URL returned an empty value.&quot;;
+    }
+
+    //channelMap.put(&quot;FHIR_REPLAY_API_URL&quot;, fhirReplayApiUrl);
+    channelMap.put(&quot;fhirReplayApiUrl&quot;, fhirReplayApiUrl);
+
+} catch (e) {
+    logger.error(&quot;❌ Error fetching FHIR Replay API URL: &quot; + e);
+    setErrorResponse(500, &quot;Failed to load FHIR Replay API URL&quot;);
+    throw e;
+}
 
 /////////////
 /********************************************
@@ -3173,7 +3539,7 @@ return;</undeployScript>
     <metadata>
       <enabled>true</enabled>
       <lastModified>
-        <time>1797425157365</time>
+        <time>1797597575334</time>
         <timezone>Asia/Calcutta</timezone>
       </lastModified>
       <pruningSettings>
@@ -3185,8 +3551,8 @@ return;</undeployScript>
     </metadata>
     <channelTags>
       <channelTag>
-        <id>c70b38c0-6d74-4945-b183-43397fed8910</id>
-        <name>0_1_56</name>
+        <id>f52385f4-517e-4675-86a0-cb528d9b1175</id>
+        <name>0_1_57</name>
         <channelIds>
           <string>b93c86f6-8ddf-4d53-8696-4a09d93bfaa7</string>
         </channelIds>
