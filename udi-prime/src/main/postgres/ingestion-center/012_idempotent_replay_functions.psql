@@ -1,0 +1,1372 @@
+DROP FUNCTION IF EXISTS techbd_udi_ingress.replay_get_bundles_with_missing_natures(text, timestamptz, timestamptz, text, text, text);
+CREATE OR REPLACE FUNCTION techbd_udi_ingress.replay_get_bundles_with_missing_natures(p_source_type text, p_start_date timestamp with time zone DEFAULT NULL::timestamp with time zone, p_end_date timestamp with time zone DEFAULT NULL::timestamp with time zone, p_tenant_id text DEFAULT NULL::text, p_filter_source_type text DEFAULT NULL::text, p_hub_interaction_id text DEFAULT NULL::text)
+RETURNS jsonb
+LANGUAGE plpgsql
+AS $function$
+DECLARE
+    v_return        jsonb := '{}'::jsonb;
+    v_source_type   text  := COALESCE(p_source_type, 'FHIR');
+BEGIN
+    CASE v_source_type
+        WHEN 'FHIR' THEN
+            WITH bundles_in_range AS (
+                -- bundles that have at least one row in the date range
+                SELECT DISTINCT bundle_id, hub_interaction_id
+                FROM techbd_udi_ingress.sat_interaction_fhir_request
+                WHERE bundle_id IS NOT NULL
+                    AND source_type = COALESCE(p_filter_source_type, 'FHIR') /*To get the fhir bundles (with any missing nature) generated from filter_source_type (CCDA/HL7V2/CSV/FHIR) files only*/
+                    AND (p_tenant_id  IS NULL OR tenant_name ILIKE p_tenant_id)
+                    AND (p_hub_interaction_id IS NULL OR hub_interaction_id = p_hub_interaction_id)
+                    AND (p_start_date IS NULL OR created_at >= p_start_date::date)
+                    AND (p_end_date   IS NULL OR created_at <  p_end_date::date + INTERVAL '1 day')
+            ),
+            bundle_summary AS (
+                SELECT
+                    fhir.bundle_id,
+                    fhir.hub_interaction_id,
+        
+                    -- take the value from the best available nature:
+                    -- Original > Disposition > Forward > Response > Response Error > anything else
+                    (ARRAY_AGG(fhir.uri ORDER BY
+                        CASE fhir.nature
+                            WHEN 'Original FHIR Payload'            THEN 1
+                            WHEN 'techByDesignDisposition'          THEN 2
+                            WHEN 'Forward HTTP Request'             THEN 3
+                            WHEN 'Forwarded HTTP Response'          THEN 4
+                            WHEN 'Forwarded HTTP Response Error'    THEN 5
+                            ELSE 6 END,
+                        fhir.created_at)
+                        FILTER (WHERE fhir.uri IS NOT NULL))[1]                     AS uri,
+        
+                    (ARRAY_AGG(fhir.source_type ORDER BY
+                        CASE fhir.nature
+                            WHEN 'Original FHIR Payload'            THEN 1
+                            WHEN 'techByDesignDisposition'          THEN 2
+                            WHEN 'Forward HTTP Request'             THEN 3
+                            WHEN 'Forwarded HTTP Response'          THEN 4
+                            WHEN 'Forwarded HTTP Response Error'    THEN 5
+                            ELSE 6 END,
+                        fhir.created_at)
+                        FILTER (WHERE fhir.source_type IS NOT NULL))[1]             AS source_type,
+        
+                    (ARRAY_AGG(fhir.tenant_id ORDER BY
+                        CASE fhir.nature
+                            WHEN 'Original FHIR Payload'            THEN 1
+                            WHEN 'techByDesignDisposition'          THEN 2
+                            WHEN 'Forward HTTP Request'             THEN 3
+                            WHEN 'Forwarded HTTP Response'          THEN 4
+                            WHEN 'Forwarded HTTP Response Error'    THEN 5
+                            ELSE 6 END,
+                        fhir.created_at)
+                        FILTER (WHERE fhir.tenant_id IS NOT NULL))[1]               AS tenant_id,
+        
+                    (ARRAY_AGG(fhir.tenant_name ORDER BY
+                        CASE fhir.nature
+                            WHEN 'Original FHIR Payload'            THEN 1
+                            WHEN 'techByDesignDisposition'          THEN 2
+                            WHEN 'Forward HTTP Request'             THEN 3
+                            WHEN 'Forwarded HTTP Response'          THEN 4
+                            WHEN 'Forwarded HTTP Response Error'    THEN 5
+                            ELSE 6 END,
+                        fhir.created_at)
+                        FILTER (WHERE fhir.tenant_name IS NOT NULL))[1]             AS tenant_name,
+        
+                    ARRAY_AGG(DISTINCT fhir.nature ORDER BY fhir.nature)            AS natures_present,
+                    MIN(fhir.created_at)                                            AS first_created_at,
+        
+                    BOOL_OR(fhir.nature = 'Original FHIR Payload'
+                            AND fhir.to_state = 'ACCEPT_FHIR_BUNDLE')               AS has_original_payload,
+                    BOOL_OR(fhir.nature = 'techByDesignDisposition'
+                            AND fhir.to_state = 'DISPOSITION')                      AS has_disposition,
+                    BOOL_OR(fhir.nature = 'Forward HTTP Request'
+                            AND fhir.to_state = 'FORWARD')                          AS has_forward_request,
+                    -- Forward outcome: success OR error
+                    BOOL_OR(fhir.nature = 'Forwarded HTTP Response'
+                            AND fhir.to_state = 'COMPLETE')                         AS has_response_success,
+                    BOOL_OR(fhir.nature = 'Forwarded HTTP Response Error'
+                            AND fhir.to_state = 'FAIL')                             AS has_response_error
+                FROM techbd_udi_ingress.sat_interaction_fhir_request fhir
+                JOIN bundles_in_range r
+                    ON  r.bundle_id          = fhir.bundle_id
+                    AND r.hub_interaction_id = fhir.hub_interaction_id
+                GROUP BY fhir.bundle_id, fhir.hub_interaction_id
+                HAVING
+                        -- exclude $validate calls
+                        NOT BOOL_OR(COALESCE(fhir.uri, '') LIKE '%$validate%')
+                    AND NOT BOOL_OR(LOWER(COALESCE(fhir.techbd_disposition_action, '')) = 'discard')
+                        -- exclude replayed FHIR bundles
+                    AND NOT BOOL_OR(fhir.nature IN ('Forwarded HTTP Request Replay',
+                                                    'Forwarded HTTP Response Replay',
+                                                    'Forwarded HTTP Response Replay Error'))
+            ),
+            flagged AS (
+                SELECT
+                    bs.*,
+                    ARRAY_REMOVE(ARRAY[
+                        CASE WHEN NOT has_original_payload THEN 'Original FHIR Payload'   END,
+                        CASE WHEN NOT has_disposition      THEN 'techByDesignDisposition' END,
+                        CASE WHEN NOT has_forward_request  THEN 'Forward HTTP Request'    END,
+                        CASE WHEN NOT (has_response_success OR has_response_error) THEN 'Forwarded HTTP Response / Forwarded HTTP Response Error' END
+                    ], NULL) AS missing_natures
+                FROM bundle_summary bs
+            ),
+            missing_list AS (
+                SELECT
+                    bundle_id,
+                    hub_interaction_id,
+                    uri,
+                    source_type,
+                    natures_present,
+                    first_created_at AS created_at,
+                    missing_natures,
+                    tenant_id,
+                    tenant_name
+                FROM flagged
+                WHERE CARDINALITY(missing_natures) > 0
+            ),
+            deduped AS (
+                SELECT DISTINCT ON (bundle_id, hub_interaction_id)
+                    *
+                FROM missing_list
+                ORDER BY bundle_id, hub_interaction_id, created_at ASC
+            )
+            SELECT jsonb_build_object(
+                'bundle_count', COUNT(bundle_id),
+                'bundles', COALESCE(
+                    jsonb_agg(
+                        jsonb_build_object(
+                            'bundle_id', bundle_id,
+                            'created_at', created_at,
+                            'natures_present', natures_present,
+                            'missing_natures', missing_natures,
+                            'hub_interaction_id', hub_interaction_id,
+                            'tenant_id', tenant_id,
+                            'tenant_name', tenant_name,
+                            'source_type', source_type,
+                            'uri', uri
+                        )
+                        ORDER BY created_at ASC, bundle_id, hub_interaction_id
+                    ),
+                    '[]'::jsonb
+                )
+            )
+            INTO v_return
+            FROM deduped;
+    
+        WHEN 'CCDA' THEN
+            WITH ccda_in_range AS (
+                SELECT DISTINCT hub_interaction_id
+                FROM techbd_udi_ingress.sat_interaction_ccda_request
+                WHERE hub_interaction_id IS NOT NULL
+                AND (p_tenant_id  IS NULL OR tenant_name ILIKE p_tenant_id)
+                AND (p_hub_interaction_id IS NULL OR hub_interaction_id = p_hub_interaction_id)
+                AND (p_start_date IS NULL OR created_at >= p_start_date::date)
+                AND (p_end_date   IS NULL OR created_at <  p_end_date::date + INTERVAL '1 day')
+            ),
+            ccda_summary AS (
+                SELECT
+                    c.hub_interaction_id,
+
+                    -- tenant: from the Original CCDA Payload row first, otherwise from the earliest row that has one
+                    (ARRAY_AGG(c.tenant_id ORDER BY
+                        CASE WHEN c.nature = 'Original CCDA Payload' THEN 1 ELSE 2 END, c.created_at)
+                        FILTER (WHERE c.tenant_id IS NOT NULL))[1]                AS tenant_id,
+                    (ARRAY_AGG(c.tenant_name ORDER BY
+                        CASE WHEN c.nature = 'Original CCDA Payload' THEN 1 ELSE 2 END, c.created_at)
+                        FILTER (WHERE c.tenant_name IS NOT NULL))[1]              AS tenant_name,
+
+                    -- file_name and ccda_authoring_device: only from the 'Original CCDA Payload' row
+                    (ARRAY_AGG(c.file_name ORDER BY c.created_at)
+                        FILTER (WHERE c.nature = 'Original CCDA Payload'
+                                  AND c.file_name IS NOT NULL))[1]                AS file_name,
+                    (ARRAY_AGG(c.ccda_authoring_device ORDER BY c.created_at)
+                        FILTER (WHERE c.nature = 'Original CCDA Payload'
+                                  AND c.ccda_authoring_device IS NOT NULL))[1]    AS ccda_authoring_device,
+
+                    -- uri from the original payload row; falls back to any row if the original is missing
+                    COALESCE(MIN(c.uri) FILTER (WHERE c.nature = 'Original CCDA Payload'),
+                            MIN(c.uri))                                          AS uri,
+                    COUNT(*)                                                      AS ccda_records,
+                    ARRAY_AGG(DISTINCT c.nature)                                  AS ccda_natures,
+                    MIN(c.created_at)                                             AS first_created_at,
+                    MAX(c.created_at)                                             AS last_created_at,
+                    BOOL_OR(c.nature = 'Original CCDA Payload'
+                            AND c.to_state = 'CCDA_ACCEPT')                       AS has_original_payload,
+                    BOOL_OR(c.nature = 'CCDA Validation Result'
+                            AND c.to_state = 'VALIDATION_SUCCESS')                AS has_validation_success,
+                    BOOL_OR(c.nature = 'CCDA Validation Result'
+                            AND c.to_state = 'VALIDATION_FAILED')                 AS has_validation_failed,
+                    BOOL_OR(c.nature = 'Converted to FHIR'
+                            AND c.to_state = 'CONVERTED_TO_FHIR')                 AS has_conversion_success,
+                    BOOL_OR(c.nature = 'Converted to FHIR'
+                            AND c.to_state = 'FHIR_CONVERTION_FAILED')            AS has_conversion_failed,
+                    BOOL_OR(COALESCE(c.uri, '') LIKE '%$validate%')               AS is_validate_call
+                FROM techbd_udi_ingress.sat_interaction_ccda_request c
+                JOIN ccda_in_range r ON r.hub_interaction_id = c.hub_interaction_id
+                GROUP BY c.hub_interaction_id
+            ),
+            fhir_summary AS (
+                SELECT
+                    f.hub_interaction_id,
+                    MIN(f.bundle_id::text)                                        AS bundle_id,
+                    COUNT(*)                                                      AS fhir_records,
+                    ARRAY_AGG(DISTINCT f.nature)                                  AS fhir_natures,
+                    MAX(f.created_at)                                             AS fhir_last_created_at,
+                    BOOL_OR(f.nature = 'Original FHIR Payload'
+                            AND f.to_state = 'ACCEPT_FHIR_BUNDLE')                AS has_fhir_payload,
+                    BOOL_OR(f.nature = 'techByDesignDisposition'
+                            AND f.to_state = 'DISPOSITION')                       AS has_disposition,
+                    BOOL_OR(f.nature = 'Forward HTTP Request'
+                            AND f.to_state = 'FORWARD')                           AS has_forward_request,
+                    BOOL_OR(f.nature = 'Forwarded HTTP Response'
+                            AND f.to_state = 'COMPLETE')                          AS has_response_success,
+                    BOOL_OR(f.nature = 'Forwarded HTTP Response Error'
+                            AND f.to_state = 'FAIL')                              AS has_response_error,
+                    BOOL_OR(LOWER(COALESCE(f.techbd_disposition_action, '')) = 'discard') AS is_discarded,
+                    BOOL_OR(f.nature IN ('Forwarded HTTP Request Replay',
+                                        'Forwarded HTTP Response Replay',
+                                        'Forwarded HTTP Response Replay Error')) AS is_replayed,
+                    BOOL_OR(COALESCE(f.uri, '') LIKE '%$validate%')               AS is_validate_call
+                FROM techbd_udi_ingress.sat_interaction_fhir_request f
+                JOIN ccda_in_range r ON r.hub_interaction_id = f.hub_interaction_id
+                GROUP BY f.hub_interaction_id
+            ),
+            flagged AS (
+                SELECT
+                    c.hub_interaction_id,
+                    f.bundle_id,
+                    c.uri,
+                    c.tenant_id,
+                    c.tenant_name,
+                    c.file_name,
+					c.ccda_authoring_device,
+                    c.ccda_records + COALESCE(f.fhir_records, 0)                  AS total_records,
+                    (
+                        SELECT ARRAY_AGG(DISTINCT n ORDER BY n)
+                        FROM UNNEST(
+                            COALESCE(c.ccda_natures, ARRAY[]::text[]) ||
+                            COALESCE(f.fhir_natures, ARRAY[]::text[])
+                        ) AS n
+                    )                                                             AS natures_present,
+                    c.first_created_at,
+                    GREATEST(c.last_created_at, f.fhir_last_created_at)           AS last_created_at,
+                    ARRAY_REMOVE(ARRAY[
+                        CASE WHEN NOT c.has_original_payload
+                            THEN 'Original CCDA Payload' END,
+                        CASE WHEN NOT c.has_validation_success
+                            THEN 'CCDA Validation Result' END,
+                        CASE WHEN NOT c.has_conversion_success
+                            THEN 'Converted to FHIR' END,
+                        -- FHIR steps are expected only after a successful conversion
+                        CASE WHEN c.has_conversion_success AND NOT COALESCE(f.has_fhir_payload, FALSE)
+                            THEN 'Original FHIR Payload' END,
+                        CASE WHEN c.has_conversion_success AND NOT COALESCE(f.has_disposition, FALSE)
+                            THEN 'techByDesignDisposition' END,
+                        CASE WHEN c.has_conversion_success AND NOT COALESCE(f.has_forward_request, FALSE)
+                            THEN 'Forward HTTP Request' END,
+                        CASE WHEN c.has_conversion_success
+                            AND NOT (COALESCE(f.has_response_success, FALSE) OR COALESCE(f.has_response_error, FALSE))
+                            THEN 'Forwarded HTTP Response / Forwarded HTTP Response Error' END
+                    ], NULL)                                                      AS missing_natures
+                FROM ccda_summary c
+                LEFT JOIN fhir_summary f ON f.hub_interaction_id = c.hub_interaction_id
+                WHERE NOT c.is_validate_call
+                AND NOT COALESCE(f.is_validate_call, FALSE)
+                AND NOT c.has_validation_failed            -- stops here
+                AND NOT c.has_conversion_failed            -- stops here
+                AND NOT COALESCE(f.is_discarded, FALSE)    -- stops here
+                AND NOT COALESCE(f.is_replayed, FALSE)
+            ),
+            missing_list AS (
+                SELECT
+                    hub_interaction_id,
+                    tenant_id,
+                    tenant_name,
+                    file_name,
+					ccda_authoring_device,	
+                    uri,
+                    total_records,
+                    natures_present,
+                    first_created_at AS created_at,
+                    last_created_at,
+                    missing_natures
+                FROM flagged
+                WHERE CARDINALITY(missing_natures) > 0
+            )
+            SELECT jsonb_build_object(
+                'bundle_count', COUNT(hub_interaction_id),
+                'bundles', COALESCE(
+                    jsonb_agg(
+                        jsonb_build_object(
+                            'bundle_id', NULL,
+                            'created_at', created_at,
+                            'natures_present', natures_present,
+                            'missing_natures', missing_natures,
+                            'hub_interaction_id', hub_interaction_id,
+                            'tenant_id', tenant_id,
+                            'tenant_name', tenant_name,
+                            'file_name', file_name,
+							'ccda_authoring_device', ccda_authoring_device,
+                            'source_type', 'CCDA',
+                            'uri', uri
+                        )
+                        ORDER BY last_created_at DESC, hub_interaction_id
+                    ),
+                    '[]'::jsonb
+                )
+            )
+            INTO v_return
+            FROM missing_list;
+    
+        WHEN 'HL7V2' THEN
+            WITH hl7_in_range AS (
+                SELECT DISTINCT hub_interaction_id
+                FROM techbd_udi_ingress.sat_interaction_hl7_request
+                WHERE hub_interaction_id IS NOT NULL
+                AND (p_tenant_id  IS NULL OR tenant_name ILIKE p_tenant_id)
+                AND (p_hub_interaction_id IS NULL OR hub_interaction_id = p_hub_interaction_id)
+                AND (p_start_date IS NULL OR created_at >= p_start_date::date)
+                AND (p_end_date   IS NULL OR created_at <  p_end_date::date + INTERVAL '1 day')
+            ),
+            hl7_summary AS (
+                SELECT
+                    h.hub_interaction_id,
+                    MIN(h.tenant_id) AS tenant_id,
+                    MIN(h.tenant_name) AS tenant_name,
+                    MIN(h.file_name) AS file_name,
+                    -- payload text: from the Original HL7 Payload row first, otherwise from the earliest row that has one
+                    (ARRAY_AGG(h.hl7_payload_text ORDER BY
+                        CASE WHEN h.nature = 'Original HL7 Payload' THEN 1 ELSE 2 END,
+                        h.created_at)
+                        FILTER (WHERE h.hl7_payload_text IS NOT NULL))[1]         AS hl7_payload_text,
+            
+                    -- elaboration is jsonb: MIN() does not exist for jsonb, so take the first non-null value
+                    (ARRAY_AGG(h.elaboration ORDER BY
+                        CASE WHEN h.nature = 'Original HL7 Payload' THEN 1 ELSE 2 END,
+                        h.created_at)
+                        FILTER (WHERE h.elaboration IS NOT NULL))[1]              AS elaboration,
+                    -- uri from the original payload row; falls back to any row if the original is missing
+                    COALESCE(MIN(h.uri) FILTER (WHERE h.nature = 'Original HL7 Payload'),
+                            MIN(h.uri))                                          AS uri,
+                    COUNT(*)                                                      AS hl7_records,
+                    ARRAY_AGG(DISTINCT h.nature)                                  AS hl7_natures,
+                    MIN(h.created_at)                                             AS first_created_at,
+                    MAX(h.created_at)                                             AS last_created_at,
+                    BOOL_OR(h.nature = 'Original HL7 Payload'
+                            AND h.to_state = 'HL7_ACCEPT')                        AS has_original_payload,
+                    BOOL_OR(h.nature = 'HL7 Validation Result'
+                            AND h.to_state = 'VALIDATION_SUCCESS')                AS has_validation_success,
+                    BOOL_OR(h.nature = 'HL7 Validation Result'
+                            AND h.to_state = 'VALIDATION_FAILED')                 AS has_validation_failed,
+                    BOOL_OR(h.nature = 'Converted to FHIR'
+                            AND h.to_state = 'CONVERTED_TO_FHIR')                 AS has_conversion_success,
+                    BOOL_OR(h.nature = 'Converted to FHIR'
+                            AND h.to_state = 'FHIR_CONVERTION_FAILED')            AS has_conversion_failed,
+                    BOOL_OR(COALESCE(h.uri, '') LIKE '%$validate%')               AS is_validate_call
+                FROM techbd_udi_ingress.sat_interaction_hl7_request h
+                JOIN hl7_in_range r ON r.hub_interaction_id = h.hub_interaction_id
+                GROUP BY h.hub_interaction_id
+            ),
+            fhir_summary AS (
+                SELECT
+                    f.hub_interaction_id,
+                    MIN(f.bundle_id::text)                                        AS bundle_id,
+                    COUNT(*)                                                      AS fhir_records,
+                    ARRAY_AGG(DISTINCT f.nature)                                  AS fhir_natures,
+                    MAX(f.created_at)                                             AS fhir_last_created_at,
+                    BOOL_OR(f.nature = 'Original FHIR Payload'
+                            AND f.to_state = 'ACCEPT_FHIR_BUNDLE')                AS has_fhir_payload,
+                    BOOL_OR(f.nature = 'techByDesignDisposition'
+                            AND f.to_state = 'DISPOSITION')                       AS has_disposition,
+                    BOOL_OR(f.nature = 'Forward HTTP Request'
+                            AND f.to_state = 'FORWARD')                           AS has_forward_request,
+                    BOOL_OR(f.nature = 'Forwarded HTTP Response'
+                            AND f.to_state = 'COMPLETE')                          AS has_response_success,
+                    BOOL_OR(f.nature = 'Forwarded HTTP Response Error'
+                            AND f.to_state = 'FAIL')                              AS has_response_error,
+                    BOOL_OR(LOWER(COALESCE(f.techbd_disposition_action, '')) = 'discard') AS is_discarded,
+                    BOOL_OR(f.nature IN ('Forwarded HTTP Request Replay',
+                                        'Forwarded HTTP Response Replay',
+                                        'Forwarded HTTP Response Replay Error')) AS is_replayed,
+                    BOOL_OR(COALESCE(f.uri, '') LIKE '%$validate%')               AS is_validate_call
+                FROM techbd_udi_ingress.sat_interaction_fhir_request f
+                JOIN hl7_in_range r ON r.hub_interaction_id = f.hub_interaction_id
+                GROUP BY f.hub_interaction_id
+            ),
+            flagged AS (
+                SELECT
+                    h.hub_interaction_id,
+                    f.bundle_id,
+                    h.uri,
+                    h.tenant_id,
+                    h.tenant_name,
+                    h.file_name,
+                    h.elaboration,
+                    h.hl7_payload_text,
+                    h.hl7_records + COALESCE(f.fhir_records, 0)                   AS total_records,
+                    (
+                        SELECT ARRAY_AGG(DISTINCT n ORDER BY n)
+                        FROM UNNEST(
+                            COALESCE(h.hl7_natures,  ARRAY[]::text[]) ||
+                            COALESCE(f.fhir_natures, ARRAY[]::text[])
+                        ) AS n
+                    )                                                             AS natures_present,
+                    h.first_created_at,
+                    GREATEST(h.last_created_at, f.fhir_last_created_at)           AS last_created_at,
+                    ARRAY_REMOVE(ARRAY[
+                        CASE WHEN NOT h.has_original_payload
+                            THEN 'Original HL7 Payload' END,
+                        CASE WHEN NOT h.has_validation_success
+                            THEN 'HL7 Validation Result' END,
+                        CASE WHEN NOT h.has_conversion_success
+                            THEN 'Converted to FHIR' END,
+                        CASE WHEN h.has_conversion_success AND NOT COALESCE(f.has_fhir_payload, FALSE)
+                            THEN 'Original FHIR Payload' END,
+                        CASE WHEN h.has_conversion_success AND NOT COALESCE(f.has_disposition, FALSE)
+                            THEN 'techByDesignDisposition' END,
+                        CASE WHEN h.has_conversion_success AND NOT COALESCE(f.has_forward_request, FALSE)
+                            THEN 'Forward HTTP Request' END,
+                        CASE WHEN h.has_conversion_success
+                            AND NOT (COALESCE(f.has_response_success, FALSE) OR COALESCE(f.has_response_error, FALSE))
+                            THEN 'Forwarded HTTP Response / Forwarded HTTP Response Error' END
+                    ], NULL)                                                      AS missing_natures
+                FROM hl7_summary h
+                LEFT JOIN fhir_summary f ON f.hub_interaction_id = h.hub_interaction_id
+                WHERE NOT h.is_validate_call
+                AND NOT COALESCE(f.is_validate_call, FALSE)
+                AND NOT h.has_validation_failed
+                AND NOT h.has_conversion_failed
+                AND NOT COALESCE(f.is_discarded, FALSE)
+                AND NOT COALESCE(f.is_replayed, FALSE)
+				-- the original HL7 file cannot be reproduced: skip interactions without it
+                AND h.has_original_payload
+                AND NULLIF(btrim(h.hl7_payload_text), '') IS NOT NULL
+            ),
+            missing_list AS (
+                SELECT
+                    bundle_id,
+                    hub_interaction_id,
+                    uri,
+                    file_name,
+                    natures_present,
+                    first_created_at AS created_at,
+                    missing_natures,
+                    tenant_id,
+                    tenant_name,
+                    hl7_payload_text,
+                    elaboration
+                FROM flagged
+                WHERE CARDINALITY(missing_natures) > 0
+            ),
+            deduped AS (
+                SELECT DISTINCT ON (bundle_id, hub_interaction_id)
+                    *
+                FROM missing_list
+                ORDER BY bundle_id, hub_interaction_id, created_at ASC
+            )
+            SELECT jsonb_build_object(
+                'bundle_count', COUNT(hub_interaction_id),
+                'bundles', COALESCE(
+                    jsonb_agg(
+                        jsonb_build_object(
+                            'bundle_id', bundle_id,
+                            'created_at', created_at,
+                            'natures_present', natures_present,
+                            'missing_natures', missing_natures,
+                            'hub_interaction_id', hub_interaction_id,
+                            'tenant_id', tenant_id,
+                            'tenant_name', tenant_name,
+                            'file_name', file_name,
+                            'hl7_payload_text', hl7_payload_text,
+                            'elaboration', elaboration,						
+                            'source_type', 'HL7V2',
+                            'uri', uri
+                        )
+                        ORDER BY created_at ASC, bundle_id, hub_interaction_id
+                    ),
+                    '[]'::jsonb
+                )
+            )
+            INTO v_return
+            FROM deduped;
+    
+       WHEN 'CSV' THEN
+            WITH csv_in_range AS (
+                SELECT DISTINCT
+                    f.hub_interaction_id,
+                    f.group_hub_interaction_id,
+                    c.zip_file_hub_interaction_id
+                FROM techbd_udi_ingress.sat_interaction_fhir_request f
+                JOIN techbd_udi_ingress.sat_interaction_flat_file_csv_request c
+                    ON c.hub_interaction_id = f.group_hub_interaction_id
+                WHERE f.hub_interaction_id IS NOT NULL
+                    AND f.group_hub_interaction_id IS NOT NULL
+                    AND (p_tenant_id IS NULL
+                         OR c.tenant_id = p_tenant_id)
+                    AND (p_hub_interaction_id IS NULL
+                         OR f.hub_interaction_id = p_hub_interaction_id)
+                    AND (p_start_date IS NULL
+                         OR c.created_at >= p_start_date::date)
+                    AND (p_end_date IS NULL
+                         OR c.created_at < p_end_date::date + INTERVAL '1 day')
+            ),
+
+            zip_summary AS (
+                SELECT
+                    z.hub_interaction_id AS zip_hub_interaction_id,
+                    MIN(z.tenant_id) AS tenant_id,
+                    MIN(z.tenant_name) AS tenant_name,
+                    MIN(z.csv_zip_file_name) AS csv_zip_file_name,
+                    MIN(z.uri) AS uri,
+                    ARRAY_AGG(DISTINCT z.nature)
+                        FILTER (WHERE z.nature IS NOT NULL) AS zip_natures,
+                    BOOL_OR(
+                        z.nature = 'Original CSV Zip Archive'
+                    ) AS has_original_zip,
+                    MAX(z.created_at) AS zip_last_created_at
+                FROM techbd_udi_ingress.sat_interaction_zip_file_request z
+                JOIN (
+                    SELECT DISTINCT zip_file_hub_interaction_id
+                    FROM csv_in_range
+                    WHERE zip_file_hub_interaction_id IS NOT NULL
+                ) r
+                    ON r.zip_file_hub_interaction_id = z.hub_interaction_id
+                GROUP BY z.hub_interaction_id
+            ),
+
+            csv_summary AS (
+                SELECT
+                    c.hub_interaction_id AS group_hub_interaction_id,
+                    MIN(c.tenant_id) AS tenant_id,
+                    MIN(c.tenant_name) AS tenant_name,
+
+                    MIN(c.demographic_data_file_name)
+                        AS demographic_data_file_name,
+                    MIN(c.qe_admin_data_file_name)
+                        AS qe_admin_data_file_name,
+                    MIN(c.screening_observation_data_file_name)
+                        AS screening_observation_data_file_name,
+                    MIN(c.screening_profile_data_file_name)
+                        AS screening_profile_data_file_name,
+
+                    COALESCE(
+                        MIN(c.uri) FILTER (
+                            WHERE c.nature = 'Original Flat File CSV'
+                        ),
+                        MIN(c.uri)
+                    ) AS uri,
+
+                    COUNT(*) AS csv_records,
+                    ARRAY_AGG(DISTINCT c.nature)
+                        FILTER (WHERE c.nature IS NOT NULL) AS csv_natures,
+
+                    MIN(c.created_at) AS first_created_at,
+                    MAX(c.created_at) AS last_created_at,
+
+                    BOOL_OR(
+                        c.nature = 'Original Flat File CSV'
+                        AND c.to_state = 'CSV_ACCEPT'
+                    ) AS has_original_csv,
+
+                    BOOL_OR(
+                        c.nature = 'CSV Validation Result'
+                        AND c.to_state = 'VALIDATION_SUCCESS'
+                    ) AS has_validation_success,
+
+                    BOOL_OR(
+                        c.nature = 'CSV Validation Result'
+                        AND c.to_state = 'VALIDATION_FAILED'
+                    ) AS has_validation_failed,
+
+                    BOOL_OR(
+                        c.nature = 'Converted to FHIR'
+                        AND c.to_state = 'CONVERTED_TO_FHIR'
+                    ) AS has_conversion_success,
+
+                    BOOL_OR(
+                        c.nature = 'Converted to FHIR'
+                        AND c.to_state = 'FHIR_CONVERSION_FAILED'
+                    ) AS has_conversion_failed,
+
+                    BOOL_OR(
+                        COALESCE(c.uri, '') LIKE '%$validate%'
+                    ) AS is_validate_call
+
+                FROM techbd_udi_ingress.sat_interaction_flat_file_csv_request c
+                JOIN (
+                    SELECT DISTINCT group_hub_interaction_id
+                    FROM csv_in_range
+                ) r
+                    ON r.group_hub_interaction_id = c.hub_interaction_id
+                GROUP BY c.hub_interaction_id
+            ),
+
+            fhir_summary AS (
+                SELECT
+                    f.hub_interaction_id,
+                    MIN(f.bundle_id::text) AS bundle_id,
+                    COUNT(*) AS fhir_records,
+
+                    ARRAY_AGG(DISTINCT f.nature)
+                        FILTER (WHERE f.nature IS NOT NULL) AS fhir_natures,
+
+                    MAX(f.created_at) AS fhir_last_created_at,
+
+                    BOOL_OR(
+                        f.nature = 'Original FHIR Payload'
+                        AND f.to_state = 'ACCEPT_FHIR_BUNDLE'
+                    ) AS has_fhir_payload,
+
+                    BOOL_OR(
+                        f.nature = 'techByDesignDisposition'
+                        AND f.to_state = 'DISPOSITION'
+                    ) AS has_disposition,
+
+                    BOOL_OR(
+                        f.nature = 'Forward HTTP Request'
+                        AND f.to_state = 'FORWARD'
+                    ) AS has_forward_request,
+
+                    BOOL_OR(
+                        f.nature = 'Forwarded HTTP Response'
+                        AND f.to_state = 'COMPLETE'
+                    ) AS has_response_success,
+
+                    BOOL_OR(
+                        f.nature = 'Forwarded HTTP Response Error'
+                        AND f.to_state = 'FAIL'
+                    ) AS has_response_error,
+
+                    BOOL_OR(
+                        LOWER(COALESCE(f.techbd_disposition_action, '')) = 'discard'
+                    ) AS is_discarded,
+
+                    BOOL_OR(
+                        f.nature IN (
+                            'Forwarded HTTP Request Replay',
+                            'Forwarded HTTP Response Replay',
+                            'Forwarded HTTP Response Replay Error'
+                        )
+                    ) AS is_replayed,
+
+                    BOOL_OR(
+                        COALESCE(f.uri, '') LIKE '%$validate%'
+                    ) AS is_validate_call
+
+                FROM techbd_udi_ingress.sat_interaction_fhir_request f
+                JOIN csv_in_range r
+                    ON r.hub_interaction_id = f.hub_interaction_id
+                GROUP BY f.hub_interaction_id
+            ),
+
+            flagged AS (
+                SELECT
+                    r.hub_interaction_id,
+                    r.group_hub_interaction_id,
+                    r.zip_file_hub_interaction_id,
+
+                    f.bundle_id,
+
+                    COALESCE(c.uri, z.uri) AS uri,
+                    COALESCE(c.tenant_id, z.tenant_id) AS tenant_id,
+                    COALESCE(c.tenant_name, z.tenant_name) AS tenant_name,
+                    z.csv_zip_file_name,
+
+                    c.demographic_data_file_name,
+                    c.qe_admin_data_file_name,
+                    c.screening_observation_data_file_name,
+                    c.screening_profile_data_file_name,
+
+                    COALESCE(c.csv_records, 0)
+                        + COALESCE(f.fhir_records, 0) AS total_records,
+
+                    (
+                        SELECT ARRAY_AGG(DISTINCT n ORDER BY n)
+                        FROM UNNEST(
+                            COALESCE(z.zip_natures, ARRAY[]::text[]) ||
+                            COALESCE(c.csv_natures, ARRAY[]::text[]) ||
+                            COALESCE(f.fhir_natures, ARRAY[]::text[])
+                        ) AS n
+                    ) AS natures_present,
+
+                    c.first_created_at AS created_at,
+
+                    GREATEST(
+                        COALESCE(c.last_created_at, c.first_created_at),
+                        COALESCE(f.fhir_last_created_at, c.last_created_at),
+                        z.zip_last_created_at
+                    ) AS last_created_at,
+
+                    ARRAY_REMOVE(ARRAY[
+                        -- ZIP-level processing
+                        CASE
+                            WHEN NOT COALESCE(z.has_original_zip, FALSE)
+                            THEN 'Original CSV Zip Archive'
+                        END,
+
+                        -- CSV group-level processing
+                        CASE
+                            WHEN NOT COALESCE(c.has_original_csv, FALSE)
+                            THEN 'Original Flat File CSV'
+                        END,
+                        CASE
+                            WHEN NOT COALESCE(c.has_validation_success, FALSE)
+                            THEN 'CSV Validation Result'
+                        END,
+                        CASE
+                            WHEN COALESCE(c.has_validation_success, FALSE)
+                                 AND NOT COALESCE(
+                                     c.has_conversion_success, FALSE
+                                 )
+                            THEN 'Converted to FHIR'
+                        END,
+
+                        -- FHIR processing is expected only after conversion
+                        CASE
+                            WHEN COALESCE(c.has_conversion_success, FALSE)
+                                 AND NOT COALESCE(f.has_fhir_payload, FALSE)
+                            THEN 'Original FHIR Payload'
+                        END,
+                        CASE
+                            WHEN COALESCE(c.has_conversion_success, FALSE)
+                                 AND NOT COALESCE(f.has_disposition, FALSE)
+                            THEN 'techByDesignDisposition'
+                        END,
+                        CASE
+                            WHEN COALESCE(c.has_conversion_success, FALSE)
+                                 AND NOT COALESCE(f.has_forward_request, FALSE)
+                            THEN 'Forward HTTP Request'
+                        END,
+                        CASE
+                            WHEN COALESCE(c.has_conversion_success, FALSE)
+                                 AND NOT (
+                                     COALESCE(f.has_response_success, FALSE)
+                                     OR COALESCE(f.has_response_error, FALSE)
+                                 )
+                            THEN 'Forwarded HTTP Response / Forwarded HTTP Response Error'
+                        END
+                    ], NULL) AS missing_natures,
+
+                    c.has_validation_failed,
+                    c.has_conversion_failed,
+                    c.is_validate_call,
+
+                    COALESCE(f.is_validate_call, FALSE) AS fhir_is_validate_call,
+                    COALESCE(f.is_discarded, FALSE) AS is_discarded,
+                    COALESCE(f.is_replayed, FALSE) AS is_replayed
+
+                FROM csv_in_range r
+
+                JOIN csv_summary c
+                    ON c.group_hub_interaction_id =
+                       r.group_hub_interaction_id
+
+                LEFT JOIN zip_summary z
+                    ON z.zip_hub_interaction_id =
+                       r.zip_file_hub_interaction_id
+
+                LEFT JOIN fhir_summary f
+                    ON f.hub_interaction_id = r.hub_interaction_id
+
+                WHERE NOT COALESCE(c.is_validate_call, FALSE)
+                    AND NOT COALESCE(f.is_validate_call, FALSE)
+                    AND NOT COALESCE(c.has_validation_failed, FALSE)
+                    AND NOT COALESCE(c.has_conversion_failed, FALSE)
+                    AND NOT COALESCE(f.is_discarded, FALSE)
+                    AND NOT COALESCE(f.is_replayed, FALSE)
+            ),
+
+            missing_list AS (
+                SELECT
+                    bundle_id,
+                    hub_interaction_id,
+                    group_hub_interaction_id,
+                    zip_file_hub_interaction_id,
+                    uri,
+                    csv_zip_file_name,
+                    demographic_data_file_name,
+                    qe_admin_data_file_name,
+                    screening_observation_data_file_name,
+                    screening_profile_data_file_name,
+                    natures_present,
+                    created_at,
+                    last_created_at,
+                    missing_natures,
+                    tenant_id,
+                    tenant_name
+                FROM flagged
+                WHERE CARDINALITY(missing_natures) > 0
+            ),
+
+            deduped AS (
+                SELECT DISTINCT ON (
+                    bundle_id,
+                    hub_interaction_id,
+                    group_hub_interaction_id
+                )
+                    *
+                FROM missing_list
+                ORDER BY
+                    bundle_id,
+                    hub_interaction_id,
+                    group_hub_interaction_id,
+                    created_at ASC
+            )
+
+            SELECT jsonb_build_object(
+                'bundle_count', COUNT(hub_interaction_id),
+                'bundles', COALESCE(
+                    jsonb_agg(
+                        jsonb_build_object(
+                            'bundle_id', bundle_id,
+                            'created_at', created_at,
+                            'natures_present', natures_present,
+                            'missing_natures', missing_natures,
+                            'hub_interaction_id', hub_interaction_id,
+                            'group_hub_interaction_id',
+                                group_hub_interaction_id,
+                            'zip_file_hub_interaction_id',
+                                zip_file_hub_interaction_id,
+                            'tenant_id', tenant_id,
+                            'tenant_name', tenant_name,
+                            'file_name', csv_zip_file_name,
+                            'csv_zip_file_name', csv_zip_file_name,
+                            'demographic_data_file_name',
+                                demographic_data_file_name,
+                            'qe_admin_data_file_name',
+                                qe_admin_data_file_name,
+                            'screening_observation_data_file_name',
+                                screening_observation_data_file_name,
+                            'screening_profile_data_file_name',
+                                screening_profile_data_file_name,
+                            'source_type', 'CSV',
+                            'uri', uri
+                        )
+                        ORDER BY created_at ASC, bundle_id, hub_interaction_id
+                    ),
+                    '[]'::jsonb
+                )
+            )
+            INTO v_return
+            FROM deduped;
+            
+        ELSE
+            RETURN COALESCE(v_return, jsonb_build_object(
+                'bundle_count', 0,
+                'bundles', '[]'::jsonb
+            ));    
+    END CASE;
+
+    RETURN COALESCE(v_return, jsonb_build_object(
+        'bundle_count', 0,
+        'bundles', '[]'::jsonb
+    ));          
+END;
+$function$;
+
+
+DROP FUNCTION IF EXISTS techbd_udi_ingress.replay_get_missing_nature_fhir_request_details(text, text, text);
+CREATE OR REPLACE FUNCTION techbd_udi_ingress.replay_get_missing_nature_fhir_request_details(p_hub_interaction_id text, p_nature text DEFAULT NULL, p_source_type text DEFAULT 'FHIR')
+ RETURNS jsonb
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+    v_uri                    	text;
+    v_tenant_id              	text;
+	v_tenant_name            	text;
+    v_source_type            	text;
+    v_source_hub_interaction_id text;
+    v_group_hub_interaction_id  text;
+
+    v_payload             		jsonb;   -- payload returned to the caller
+    v_source_payload      		jsonb;   -- row payload read from the table
+    v_disposition_payload 		jsonb;   -- techByDesignDisposition payload (OperationOutcome)
+    v_disposition_entry   		jsonb;   -- bundle entry built from the disposition payload
+    v_disposition_action  		text;
+BEGIN
+    /* -- Get p_payload as 
+				-> for 'Original FHIR Payload' - payload from 'Forward HTTP Request' with the same hub_interaction_id after removing the "techByDesignDisposition" resource
+						{
+					      "resource": {
+					        "issue": [
+					          {
+					            "code": "informational",
+					            "severity": "information",
+					            "diagnostics": "Validation successful. No issues found at or above severity level: error"
+					          }
+					        ],
+					        "resourceType": "OperationOutcome",
+					        "techByDesignDisposition": [
+					          {
+					            "action": "accept"
+					          }
+					        ]
+					      }
+					    }
+				-> for 'techByDesignDisposition' - payload from 'Original FHIR Payload' with the same hub_interaction_id
+				-> for 'Forward HTTP Request' - payload from 'Original FHIR Payload' with the same hub_interaction_id after adding the the resourceType "OperationOutcome" from the payload of 'techByDesignDisposition' nature
+					{
+					  "id": "AHCHRSNScreeningResponseExample",
+					  "meta": {
+					    "profile": [
+					      "http://test.shinny.org/us/ny/hrsn/StructureDefinition/SHINNYBundleProfile"
+					    ],
+					    "lastUpdated": "2024-02-23T00:00:00Z"
+					  },
+					  "type": "transaction",
+					  "entry": [ {},{}.. ,
+							    {
+							      "resource": {
+							        "issue": [
+							          {
+							            "code": "informational",
+							            "severity": "information",
+							            "diagnostics": "Validation successful. No issues found at or above severity level: error"
+							          }
+							        ],
+							        "resourceType": "OperationOutcome",
+							        "techByDesignDisposition": [
+							          {
+							            "action": "accept"
+							          }
+							        ]
+							      }
+							    }
+							  ],
+					  "timestamp": "2024-02-03T00:00:00Z",
+					  "resourceType": "Bundle"
+					}
+
+       -- Insert the nature "Forward HTTP Request", only if the 'techbd_disposition_action' field value of 'techByDesignDisposition' nature of that interaction is not 'discard'. Get the 'techbd_disposition_action' from the sat_interaction_fhir_request table with nature = 'techByDesignDisposition' for a hub_interaction_id.
+       -- Return jsonb should have the following format:
+            {
+              "uri": "/Bundle",
+              "tenant_id": "3af5ec3f-6823-49cf-ac4a-f709964f3cac",
+              "source_type": "FHIR",
+              "hub_interaction_id": "01a11b2b-a9d7-71f8-acf2-6fc438108e64",
+              "forwarded_request": true,
+			  "forwarded_payload": forwarded_payload
+            }
+    */
+
+    -- ---------- validation ----------
+    IF p_hub_interaction_id IS NULL OR btrim(p_hub_interaction_id) = '' THEN
+        RAISE EXCEPTION 'p_hub_interaction_id is missing';
+    END IF;
+
+    CASE p_nature
+
+        -- Original FHIR Payload is missing: recover it from the existing "Forward HTTP Request" row
+        WHEN 'Original FHIR Payload' THEN
+			CASE p_source_type
+				WHEN 'FHIR' THEN
+		            SELECT f.tenant_id::text, f.tenant_name::text, f.uri, f.payload, f.source_type,
+		                   f.source_hub_interaction_id, f.group_hub_interaction_id
+		              INTO v_tenant_id, v_tenant_name, v_uri, v_source_payload, v_source_type,
+		                   v_source_hub_interaction_id, v_group_hub_interaction_id
+		              FROM techbd_udi_ingress.sat_interaction_fhir_request f
+		             WHERE f.hub_interaction_id = p_hub_interaction_id
+		               AND f.nature = 'Forward HTTP Request'
+		             ORDER BY f.created_at ASC
+		             LIMIT 1;
+		
+		            IF NOT FOUND OR v_source_payload IS NULL THEN
+		                RAISE EXCEPTION 'Original FHIR Payload is missing and no usable "Forward HTTP Request" row exists to recover it from, hub_interaction_id %', p_hub_interaction_id;
+		            END IF;
+		
+		            -- Original = Forward payload minus the "techByDesignDisposition" OperationOutcome entry
+		            IF jsonb_typeof(v_source_payload -> 'entry') = 'array' THEN
+		                v_payload := jsonb_set(
+		                    v_source_payload,
+		                    '{entry}',
+		                    COALESCE(
+		                        (SELECT jsonb_agg(e.val ORDER BY e.ord)
+		                           FROM jsonb_array_elements(v_source_payload -> 'entry') WITH ORDINALITY AS e(val, ord)
+		                          WHERE NOT (    e.val -> 'resource' ->> 'resourceType' = 'OperationOutcome'
+		                                     AND jsonb_typeof(e.val -> 'resource') = 'object'
+		                                     AND (e.val -> 'resource') ? 'techByDesignDisposition')),
+		                        '[]'::jsonb
+		                    )
+		                );
+		            ELSE
+		                v_payload := v_source_payload;
+		            END IF;
+				
+				WHEN 'CCDA' THEN
+					 SELECT f.tenant_id::text, f.tenant_name::text, f.uri, f.payload, 'CCDA',
+		                   f.hub_interaction_id, f.hub_interaction_id
+		              INTO v_tenant_id, v_tenant_name, v_uri, v_payload, v_source_type,
+		                   v_source_hub_interaction_id, v_group_hub_interaction_id
+		              FROM techbd_udi_ingress.sat_interaction_ccda_request f
+		             WHERE f.hub_interaction_id = p_hub_interaction_id
+		               AND f.nature = 'Converted to FHIR' 
+					   AND f.to_state = 'CONVERTED_TO_FHIR'
+		             ORDER BY f.created_at ASC
+		             LIMIT 1;
+			
+				WHEN 'HL7V2' THEN
+					 SELECT f.tenant_id::text, f.tenant_name::text, f.uri, f.payload, 'HL7V2',
+		                   f.hub_interaction_id, f.hub_interaction_id
+		              INTO v_tenant_id, v_tenant_name, v_uri, v_payload, v_source_type,
+		                   v_source_hub_interaction_id, v_group_hub_interaction_id
+		              FROM techbd_udi_ingress.sat_interaction_hl7_request f
+		             WHERE f.hub_interaction_id = p_hub_interaction_id
+		               AND f.nature = 'Converted to FHIR' 
+					   AND f.to_state = 'CONVERTED_TO_FHIR'
+		             ORDER BY f.created_at ASC
+		             LIMIT 1;
+
+				WHEN 'CSV' THEN
+					 SELECT f.tenant_id::text, f.tenant_name::text, f.uri, f.validation_result_payload, 'CSV',
+		                   f.zip_file_hub_interaction_id, f.hub_interaction_id
+		              INTO v_tenant_id, v_tenant_name, v_uri, v_payload, v_source_type,
+		                   v_source_hub_interaction_id, v_group_hub_interaction_id
+		              FROM techbd_udi_ingress.sat_interaction_flat_file_csv_request f
+		             WHERE f.hub_interaction_id = p_hub_interaction_id
+		               AND f.nature = 'Converted to FHIR' 
+					   AND f.to_state = 'CONVERTED_TO_FHIR'
+		             ORDER BY f.created_at ASC
+		             LIMIT 1;
+
+			END CASE; 
+
+        -- techByDesignDisposition: the payload to validate is the Original FHIR Payload
+        WHEN 'techByDesignDisposition' THEN
+            SELECT f.tenant_id::text, f.tenant_name::text, f.uri, f.payload, f.source_type,
+                   f.source_hub_interaction_id, f.group_hub_interaction_id
+              INTO v_tenant_id, v_tenant_name, v_uri, v_payload, v_source_type,
+                   v_source_hub_interaction_id, v_group_hub_interaction_id
+              FROM techbd_udi_ingress.sat_interaction_fhir_request f
+             WHERE f.hub_interaction_id::text = p_hub_interaction_id
+               AND f.nature = 'Original FHIR Payload'
+             ORDER BY f.created_at ASC
+             LIMIT 1;
+
+            IF NOT FOUND OR v_payload IS NULL THEN
+                RAISE EXCEPTION 'Original FHIR Payload not found for hub_interaction_id %', p_hub_interaction_id;
+            END IF;
+
+        -- Forward HTTP Request = Original payload + OperationOutcome entry (only if the disposition action is not 'discard')
+        WHEN 'Forward HTTP Request' THEN
+            SELECT f.payload, f.techbd_disposition_action
+              INTO v_disposition_payload, v_disposition_action
+              FROM techbd_udi_ingress.sat_interaction_fhir_request f
+             WHERE f.hub_interaction_id = p_hub_interaction_id
+               AND f.nature = 'techByDesignDisposition'
+             ORDER BY f.created_at DESC
+             LIMIT 1;
+
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'No techByDesignDisposition record found, cannot build "Forward HTTP Request" for hub_interaction_id %', p_hub_interaction_id;
+            END IF;
+
+            IF LOWER(COALESCE(v_disposition_action, '')) = 'discard' THEN
+                -- discarded: nothing to forward, payload is returned as NULL
+                v_payload := NULL;
+            ELSE
+                IF v_disposition_payload IS NULL THEN
+                    RAISE EXCEPTION 'techByDesignDisposition payload is empty, cannot build "Forward HTTP Request" for hub_interaction_id %', p_hub_interaction_id;
+                END IF;
+
+				SELECT f.tenant_id::text, f.tenant_name::text,  f.uri, f.payload, f.source_type,
+	                   f.source_hub_interaction_id, f.group_hub_interaction_id
+	              INTO v_tenant_id, v_tenant_name, v_uri, v_source_payload, v_source_type,
+	                   v_source_hub_interaction_id, v_group_hub_interaction_id
+	              FROM techbd_udi_ingress.sat_interaction_fhir_request f
+	             WHERE f.hub_interaction_id = p_hub_interaction_id
+	               AND f.nature = 'Original FHIR Payload'
+	             ORDER BY f.created_at ASC
+	             LIMIT 1;
+	
+	            IF NOT FOUND OR v_source_payload IS NULL THEN
+	                RAISE EXCEPTION 'Original FHIR Payload not found, cannot build "Forward HTTP Request" for hub_interaction_id %', p_hub_interaction_id;
+	            END IF;
+
+                -- entry = {"resource": {... OperationOutcome ...}}
+                IF jsonb_typeof(v_disposition_payload) = 'object' AND v_disposition_payload ? 'resource' THEN
+                    v_disposition_entry := v_disposition_payload;
+                ELSE
+                    v_disposition_entry := jsonb_build_object('resource', v_disposition_payload);
+                END IF;
+
+                -- Forward = Original payload + the OperationOutcome entry appended to "entry"
+                v_payload := jsonb_set(
+                    v_source_payload,
+                    '{entry}',
+                    CASE WHEN jsonb_typeof(v_source_payload -> 'entry') = 'array'
+                         THEN v_source_payload -> 'entry'
+                         ELSE '[]'::jsonb
+                    END || jsonb_build_array(v_disposition_entry)
+                );
+            END IF;
+
+        -- any other nature (or NULL): return the Original FHIR Payload details
+        ELSE
+            SELECT f.tenant_id::text, f.tenant_name::text, f.uri, f.payload, f.source_type,
+                   f.source_hub_interaction_id, f.group_hub_interaction_id
+              INTO v_tenant_id, v_tenant_name, v_uri, v_payload, v_source_type,
+                   v_source_hub_interaction_id, v_group_hub_interaction_id
+              FROM techbd_udi_ingress.sat_interaction_fhir_request f
+             WHERE f.hub_interaction_id = p_hub_interaction_id
+               AND f.nature = 'Original FHIR Payload'
+             ORDER BY f.created_at ASC
+             LIMIT 1;
+
+            IF NOT FOUND OR v_payload IS NULL THEN
+                RAISE EXCEPTION 'Original FHIR Payload not found for hub_interaction_id %', p_hub_interaction_id;
+            END IF;
+    END CASE;
+
+    RETURN jsonb_build_object(
+        'uri',                       v_uri,
+        'tenant_id',                 v_tenant_id,
+		'tenant_name',               v_tenant_name,
+        'payload',                   v_payload,
+        'source_type',               v_source_type,
+        'hub_interaction_id',        p_hub_interaction_id,
+        'source_hub_interaction_id', v_source_hub_interaction_id,
+        'group_hub_interaction_id',  v_group_hub_interaction_id,
+        'disposition_action',        v_disposition_action
+    );
+END;
+$function$;
+
+
+
+DROP FUNCTION IF EXISTS techbd_udi_ingress.replay_save_missing_nature_details(text, jsonb, jsonb);
+CREATE OR REPLACE FUNCTION techbd_udi_ingress.replay_save_missing_nature_details(
+    p_replay_id        text,
+    p_bundle_details   jsonb,
+    p_replayed_natures jsonb DEFAULT '[]'::jsonb)
+ RETURNS text
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+    v_hub_interaction_id text;
+    v_missing_natures    text[];
+    v_natures_present    text[];
+    v_replayed_natures   text[];   -- natures replayed in THIS call
+    v_db_natures         text[];   -- FHIR natures of this call, as stored in sat_interaction_fhir_request
+    v_combined           constant text   := 'Forwarded HTTP Response / Forwarded HTTP Response Error';
+    -- natures that live in sat_interaction_fhir_request
+    v_fhir_natures       constant text[] := ARRAY[
+                                'Original FHIR Payload',
+                                'techByDesignDisposition',
+                                'Forward HTTP Request',
+                                'Forwarded HTTP Response',
+                                'Forwarded HTTP Response Error',
+                                'Forwarded HTTP Response / Forwarded HTTP Response Error'];
+BEGIN
+    IF p_replay_id IS NULL OR btrim(p_replay_id) = '' THEN
+        RAISE EXCEPTION 'p_replay_id is missing';
+    END IF;
+
+    IF p_bundle_details IS NULL OR jsonb_typeof(p_bundle_details) <> 'object' THEN
+        RAISE EXCEPTION 'p_bundle_details must be a JSON object';
+    END IF;
+
+    v_hub_interaction_id := p_bundle_details ->> 'hub_interaction_id';
+
+    IF v_hub_interaction_id IS NULL OR btrim(v_hub_interaction_id) = '' THEN
+        RAISE EXCEPTION 'hub_interaction_id is missing in p_bundle_details';
+    END IF;
+
+    v_missing_natures := CASE WHEN jsonb_typeof(p_bundle_details -> 'missing_natures') = 'array'
+                              THEN ARRAY(SELECT jsonb_array_elements_text(p_bundle_details -> 'missing_natures'))
+                              ELSE ARRAY[]::text[] END;
+
+    v_natures_present := CASE WHEN jsonb_typeof(p_bundle_details -> 'natures_present') = 'array'
+                              THEN ARRAY(SELECT jsonb_array_elements_text(p_bundle_details -> 'natures_present'))
+                              ELSE ARRAY[]::text[] END;
+
+    v_replayed_natures := CASE WHEN jsonb_typeof(p_replayed_natures) = 'array'
+                               THEN ARRAY(SELECT jsonb_array_elements_text(p_replayed_natures))
+                               ELSE ARRAY[]::text[] END;
+
+    -- insert, or when (replay_master_id, hub_interaction_id) already exists, update it
+    INSERT INTO techbd_udi_ingress.replay_missing_bundles_details AS d (
+        replay_master_id, hub_interaction_id, bundle_id, uri, source_type,
+        natures_present, missing_natures, replayed_natures, tenant_id, created_at, created_by, provenance
+    ) VALUES (
+        p_replay_id,
+        v_hub_interaction_id,
+        p_bundle_details ->> 'bundle_id',
+        p_bundle_details ->> 'uri',
+        p_bundle_details ->> 'source_type',
+        v_natures_present,
+        v_missing_natures,
+        v_replayed_natures,
+        p_bundle_details ->> 'tenant_id',
+		CURRENT_TIMESTAMP,
+		CURRENT_USER,
+		'Replay - ' || (p_bundle_details ->> 'source_type')
+    )
+    ON CONFLICT (replay_master_id, hub_interaction_id) DO UPDATE
+       SET -- existing list + new list, without duplicates, in the order they were added
+           replayed_natures = ARRAY(
+                                  SELECT t.n
+                                    FROM unnest(COALESCE(d.replayed_natures, ARRAY[]::text[])
+                                                || COALESCE(EXCLUDED.replayed_natures, ARRAY[]::text[]))
+                                         WITH ORDINALITY AS t(n, ord)
+                                   GROUP BY t.n
+                                   ORDER BY MIN(t.ord));
+
+    -- Stamp replay_on / replay_status only for the FHIR natures replayed in this call.
+    -- CCDA / HL7V2 natures never touch the FHIR table.
+    SELECT COALESCE(array_agg(DISTINCT n), ARRAY[]::text[])
+      INTO v_db_natures
+      FROM (
+            SELECT unnest(v_replayed_natures) AS n
+            UNION ALL
+            SELECT 'Forwarded HTTP Response'       WHERE v_combined = ANY (v_replayed_natures)
+            UNION ALL
+            SELECT 'Forwarded HTTP Response Error' WHERE v_combined = ANY (v_replayed_natures)
+           ) s
+     WHERE n = ANY (v_fhir_natures)
+       AND n <> v_combined;
+
+    IF cardinality(v_db_natures) > 0 THEN
+        UPDATE techbd_udi_ingress.sat_interaction_fhir_request f
+           SET replay_on     = CURRENT_TIMESTAMP,
+               replay_status = 'true'
+         WHERE f.hub_interaction_id = v_hub_interaction_id
+           AND f.nature = ANY (v_db_natures);
+    END IF;
+
+	-- copy ig_version, techbd_version_number and client_ip_address from the 'Original HL7 Payload' row
+	CASE upper(COALESCE(p_bundle_details ->> 'source_type', ''))
+        WHEN 'HL7V2' THEN
+	        UPDATE techbd_udi_ingress.sat_interaction_hl7_request hl7
+	           SET ig_version            = COALESCE(hl7.ig_version,            orig.ig_version),
+	               techbd_version_number = COALESCE(hl7.techbd_version_number, orig.techbd_version_number),
+	               client_ip_address     = COALESCE(hl7.client_ip_address,     orig.client_ip_address)
+	          FROM (SELECT o.ig_version, o.techbd_version_number, o.client_ip_address
+	                  FROM techbd_udi_ingress.sat_interaction_hl7_request o
+	                 WHERE o.hub_interaction_id::text = v_hub_interaction_id
+	                   AND o.nature = 'Original HL7 Payload'
+	                 ORDER BY o.created_at ASC
+	                 LIMIT 1) orig
+	         WHERE hl7.hub_interaction_id::text = v_hub_interaction_id
+	           AND hl7.nature = ANY (v_replayed_natures)
+	           AND hl7.nature <> 'Original HL7 Payload';
+
+		WHEN 'FHIR' THEN
+			NULL;
+
+		WHEN 'CCDA' THEN
+			UPDATE techbd_udi_ingress.sat_interaction_ccda_request ccda
+	           SET ig_version            = COALESCE(ccda.ig_version,            orig.ig_version),
+	               techbd_version_number = COALESCE(ccda.techbd_version_number, orig.techbd_version_number),
+	               client_ip_address     = COALESCE(ccda.client_ip_address,     orig.client_ip_address)
+	          FROM (SELECT o.ig_version, o.techbd_version_number, o.client_ip_address
+	                  FROM techbd_udi_ingress.sat_interaction_ccda_request o
+	                 WHERE o.hub_interaction_id::text = v_hub_interaction_id
+	                   AND o.nature = 'Original CCDA Payload'
+	                 ORDER BY o.created_at ASC
+	                 LIMIT 1) orig
+	         WHERE ccda.hub_interaction_id::text = v_hub_interaction_id
+	           AND ccda.nature = ANY (v_replayed_natures)
+	           AND ccda.nature <> 'Original CCDA Payload';
+
+		WHEN 'CSV' THEN
+			-- CSV rows are linked through group_hub_interaction_id.
+            IF p_bundle_details ->> 'group_hub_interaction_id' IS NULL OR btrim(p_bundle_details ->> 'group_hub_interaction_id') = '' THEN
+                RAISE EXCEPTION 'group_hub_interaction_id is missing for CSV replay';
+            END IF;
+
+            -- Copy metadata from the original CSV row to replayed CSV nature rows.
+            UPDATE techbd_udi_ingress.sat_interaction_flat_file_csv_request csv
+            SET techbd_version_number = COALESCE(csv.techbd_version_number, orig.techbd_version_number),
+                client_ip_address     = COALESCE(csv.client_ip_address, orig.client_ip_address)
+            FROM (
+                SELECT o.techbd_version_number, o.client_ip_address
+                FROM techbd_udi_ingress.sat_interaction_flat_file_csv_request o
+                WHERE o.hub_interaction_id::text = p_bundle_details ->> 'group_hub_interaction_id'
+                  AND o.nature = 'Original Flat File CSV'
+                ORDER BY o.created_at ASC
+                LIMIT 1
+            ) orig
+            WHERE csv.hub_interaction_id::text = p_bundle_details ->> 'group_hub_interaction_id'
+              AND csv.nature = ANY (v_replayed_natures)
+              AND csv.nature <> 'Original Flat File CSV';
+
+		ELSE
+            NULL;
+    END CASE;
+
+    RETURN p_replay_id;
+END;
+$function$;
+
+
+DROP FUNCTION IF EXISTS techbd_udi_ingress.replay_get_ccda_payload_for_replay(text);
+CREATE OR REPLACE FUNCTION techbd_udi_ingress.replay_get_ccda_payload_for_replay(p_hub_interaction_id text)
+ RETURNS TABLE(ccda_payload_text text, elaboration jsonb)
+ LANGUAGE plpgsql
+ STABLE
+AS $function$
+BEGIN
+    -- parameter check
+    IF p_hub_interaction_id IS NULL OR btrim(p_hub_interaction_id) = '' THEN
+        RAISE EXCEPTION 'p_hub_interaction_id is missing';
+    END IF;
+
+    RETURN QUERY
+    SELECT s.ccda_payload_text, s.elaboration
+      FROM techbd_udi_ingress.sat_interaction_ccda_request s
+     WHERE s.hub_interaction_id::text = btrim(p_hub_interaction_id)
+       AND s.nature = 'Original CCDA Payload'
+       AND s.ccda_payload_text IS NOT NULL
+       AND s.ccda_payload_text <> ''
+     ORDER BY s.created_at ASC
+     LIMIT 1;
+END;
+$function$;
+
+
+DROP FUNCTION IF EXISTS techbd_udi_ingress.replay_update_DataLake_submission_response(text, jsonb, text);
+CREATE OR REPLACE FUNCTION techbd_udi_ingress.replay_update_DataLake_submission_response(p_hub_interaction_id text, p_payload jsonb, p_status text)
+ RETURNS boolean
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+    v_new_nature  text;
+    v_rows        bigint;
+    v_sqlstate    text;
+    v_error_msg   text;
+    v_pg_detail   text;
+BEGIN
+    IF p_hub_interaction_id IS NULL OR btrim(p_hub_interaction_id) = '' THEN
+        RAISE EXCEPTION 'p_hub_interaction_id is missing';
+    END IF;
+
+    -- p_status decides the new nature
+    v_new_nature := CASE WHEN btrim(COALESCE(p_status, '')) = 'success'
+                         THEN 'Forwarded HTTP Response'
+                         ELSE 'Forwarded HTTP Response Error'
+                    END;
+
+    -- an interaction has only one response row, so update it directly
+    UPDATE techbd_udi_ingress.sat_interaction_fhir_request f
+       SET nature  = v_new_nature,
+           payload = p_payload,
+		   created_at = CURRENT_TIMESTAMP	
+     WHERE f.hub_interaction_id::text = p_hub_interaction_id
+       AND f.nature IN ('Forwarded HTTP Response', 'Forwarded HTTP Response Error');
+
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+
+    RETURN v_rows > 0;   -- true = updated, false = no existing response row
+
+EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS
+        v_sqlstate  = RETURNED_SQLSTATE,
+        v_error_msg = MESSAGE_TEXT,
+        v_pg_detail = PG_EXCEPTION_DETAIL;
+
+    RAISE WARNING 'update_datalake_submission_response failed for % (SQLSTATE %): % %',
+        p_hub_interaction_id, v_sqlstate, v_error_msg, COALESCE(v_pg_detail, '');
+
+    RETURN false;
+END;
+$function$;

@@ -1091,6 +1091,36 @@ const mcoScreeningPreferences = SQLa.tableDefinition(
   },
 );
 
+const interactionReplayMissingBundlesSat = SQLa.tableDefinition(
+  "replay_missing_bundles_details", 
+  {
+    hub_interaction_id: interactionHub.references
+      .hub_interaction_id(),
+    replay_master_id: text(),               // NOT NULL
+    bundle_id: textNullable(),
+    uri: textNullable(),
+    source_type: textNullable(),
+    tenant_id: textNullable(),
+    ...dvts.housekeeping.columns,
+  },
+  {
+    isIdempotent: true,          // generates CREATE TABLE IF NOT EXISTS
+    sqlNS: ingressSchema,        // puts the table in the techbd_udi_ingress schema
+
+    constraints: (props, tableName) => {
+      const c = SQLa.tableConstraints(tableName, props);
+      return [c.unique("replay_master_id", "hub_interaction_id")];
+    },
+    indexes: (props, tableName) => {
+      const tif = SQLa.tableIndexesFactory(tableName, props);
+      return [
+        tif.index({}, "replay_master_id"),
+        tif.index({}, "hub_interaction_id"),
+      ];
+    },
+  },
+);
+
 // Function to read SQL from a list of .psql files
 async function readSQLFiles(filePaths: readonly string[]): Promise<string[]> {
   const sqlContents = [];
@@ -1134,6 +1164,7 @@ const dependencies = [
  /* "../010_idempotent_create_indexes.psql",*/
   ...(includeIndexes ? ["../010_idempotent_create_indexes.psql"] : []),
   "../011_idempotent_mco_monthly_volume.psql",
+  "../012_idempotent_replay_functions.psql",
 ] as const;
 
 const testMigrateDependencies = [
@@ -3015,6 +3046,13 @@ const migrateSP = pgSQLa.storedProcedure(
               TYPE timestamp
               USING deactivated_on_utc::timestamp;
       END IF;*/
+
+      ${interactionReplayMissingBundlesSat}
+      ALTER TABLE techbd_udi_ingress.replay_missing_bundles_details
+          ADD COLUMN IF NOT EXISTS replay_missing_bundle_detail_id TEXT NOT NULL DEFAULT gen_random_uuid()::text,
+          ADD COLUMN IF NOT EXISTS natures_present  text[],
+          ADD COLUMN IF NOT EXISTS missing_natures  text[],
+          ADD COLUMN IF NOT EXISTS replayed_natures text[];
       
       ${dependenciesSQL}
 

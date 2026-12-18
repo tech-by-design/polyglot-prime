@@ -1508,6 +1508,7 @@ PID|||112024345690^123^12345||Doe Le^John^^^MR||19651015|M||2054-5^Black|123 Mai
 	--PERFORM techbd_udi_assurance.test_idp_functions('techbd_udi_ingress'::text);
 	RETURN QUERY SELECT * FROM techbd_udi_assurance.test_json_action_rule_upsert('techbd_udi_ingress'::text);
     RETURN QUERY SELECT * FROM techbd_udi_assurance.test_idp_functions('techbd_udi_ingress'::text);
+	RETURN QUERY SELECT * FROM techbd_udi_assurance.test_replay_tables_and_functions('techbd_udi_ingress'::text);
 
 	RETURN QUERY SELECT * FROM techbd_udi_assurance.test_mco_tables_and_functions('mco_data'::text);
     RETURN QUERY SELECT * FROM techbd_udi_assurance.test_screening_extracts_tables('screening_extracts'::text);
@@ -2204,6 +2205,90 @@ BEGIN
         'mco_screening_preferences.mco_screening_preferences_id should have a sequence-backed default.'
     );
 
+END;
+$function$
+;
+
+
+/*====================================================================================
+ * Replay data table/function structure tests
+ *====================================================================================*/
+DROP FUNCTION IF EXISTS techbd_udi_assurance.test_replay_tables_and_functions(text);
+CREATE OR REPLACE FUNCTION techbd_udi_assurance.test_replay_tables_and_functions(
+    replay_schema_name text DEFAULT 'techbd_udi_ingress'::text
+)
+RETURNS SETOF text
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+    /*----------------------------- TABLE EXISTENCE -----------------------------*/
+    RETURN NEXT has_table(replay_schema_name, 'replay_missing_bundles_details',
+        'The table techbd_udi_ingress.replay_missing_bundles_details should exist.');
+
+    /*----------------------------- COLUMN STRUCTURE ----------------------------*/
+    RETURN NEXT columns_are(replay_schema_name, 'replay_missing_bundles_details',
+        ARRAY['hub_interaction_id', 'replay_master_id', 'bundle_id', 'uri',
+              'source_type', 'tenant_id', 'created_at', 'created_by', 'provenance',
+              'replay_missing_bundle_detail_id', 'natures_present',
+              'missing_natures', 'replayed_natures'],
+        'The columns of replay_missing_bundles_details should match the expected structure.');
+
+    /*----------------------------- UNIQUE CONSTRAINTS --------------------------
+      replay_save_missing_nature_details uses ON CONFLICT (replay_master_id, hub_interaction_id)
+    -----------------------------------------------------------------------------*/
+    RETURN NEXT col_is_unique(replay_schema_name, 'replay_missing_bundles_details',
+        ARRAY['replay_master_id', 'hub_interaction_id'],
+        'replay_missing_bundles_details (replay_master_id, hub_interaction_id) should be unique.');
+
+    /*----------------------------- FOREIGN KEYS --------------------------------*/
+    RETURN NEXT fk_ok(replay_schema_name, 'replay_missing_bundles_details', 'hub_interaction_id',
+                      replay_schema_name, 'hub_interaction', 'hub_interaction_id',
+        'replay_missing_bundles_details.hub_interaction_id should reference hub_interaction.hub_interaction_id.');
+
+    /*----------------------------- COLUMN DATA TYPES ---------------------------*/
+    RETURN NEXT col_type_is(replay_schema_name, 'replay_missing_bundles_details', 'hub_interaction_id', 'text',
+        'replay_missing_bundles_details.hub_interaction_id should be text.');
+    RETURN NEXT col_type_is(replay_schema_name, 'replay_missing_bundles_details', 'replay_master_id', 'text',
+        'replay_missing_bundles_details.replay_master_id should be text.');
+    RETURN NEXT col_type_is(replay_schema_name, 'replay_missing_bundles_details', 'bundle_id', 'text',
+        'replay_missing_bundles_details.bundle_id should be text.');
+    RETURN NEXT col_type_is(replay_schema_name, 'replay_missing_bundles_details', 'uri', 'text',
+        'replay_missing_bundles_details.uri should be text.');
+    RETURN NEXT col_type_is(replay_schema_name, 'replay_missing_bundles_details', 'source_type', 'text',
+        'replay_missing_bundles_details.source_type should be text.');
+    RETURN NEXT col_type_is(replay_schema_name, 'replay_missing_bundles_details', 'tenant_id', 'text',
+        'replay_missing_bundles_details.tenant_id should be text.');
+    RETURN NEXT col_type_is(replay_schema_name, 'replay_missing_bundles_details', 'created_at', 'timestamp with time zone',
+        'replay_missing_bundles_details.created_at should be timestamptz.');
+    RETURN NEXT col_type_is(replay_schema_name, 'replay_missing_bundles_details', 'created_by', 'text',
+        'replay_missing_bundles_details.created_by should be text.');
+    RETURN NEXT col_type_is(replay_schema_name, 'replay_missing_bundles_details', 'provenance', 'text',
+        'replay_missing_bundles_details.provenance should be text.');
+    RETURN NEXT col_type_is(replay_schema_name, 'replay_missing_bundles_details', 'replay_missing_bundle_detail_id', 'text',
+        'replay_missing_bundles_details.replay_missing_bundle_detail_id should be text.');
+    RETURN NEXT col_type_is(replay_schema_name, 'replay_missing_bundles_details', 'natures_present', 'text[]',
+        'replay_missing_bundles_details.natures_present should be text[].');
+    RETURN NEXT col_type_is(replay_schema_name, 'replay_missing_bundles_details', 'missing_natures', 'text[]',
+        'replay_missing_bundles_details.missing_natures should be text[].');
+    RETURN NEXT col_type_is(replay_schema_name, 'replay_missing_bundles_details', 'replayed_natures', 'text[]',
+        'replay_missing_bundles_details.replayed_natures should be text[].');
+
+    /*----------------------------- REPLAY FUNCTION SIGNATURES ------------------*/
+    RETURN NEXT has_function(replay_schema_name, 'replay_get_bundles_with_missing_natures',
+        ARRAY['text', 'timestamp with time zone', 'timestamp with time zone', 'text', 'text', 'text'],
+        'Function replay_get_bundles_with_missing_natures(text, timestamptz, timestamptz, text, text, text) should exist.');
+    RETURN NEXT has_function(replay_schema_name, 'replay_get_missing_nature_fhir_request_details',
+        ARRAY['text', 'text', 'text'],
+        'Function replay_get_missing_nature_fhir_request_details(text, text, text) should exist.');
+    RETURN NEXT has_function(replay_schema_name, 'replay_save_missing_nature_details',
+        ARRAY['text', 'jsonb', 'jsonb'],
+        'Function replay_save_missing_nature_details(text, jsonb, jsonb) should exist.');
+    RETURN NEXT has_function(replay_schema_name, 'replay_get_ccda_payload_for_replay',
+        ARRAY['text'],
+        'Function replay_get_ccda_payload_for_replay(text) should exist.');
+    RETURN NEXT has_function(replay_schema_name, 'replay_update_datalake_submission_response',
+        ARRAY['text', 'jsonb', 'text'],
+        'Function replay_update_datalake_submission_response(text, jsonb, text) should exist.');
 END;
 $function$
 ;
