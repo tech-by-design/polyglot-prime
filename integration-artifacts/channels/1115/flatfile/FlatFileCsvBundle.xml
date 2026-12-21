@@ -2,10 +2,10 @@
   <id>00340250-ce9b-4d83-a27b-a49a7cb1fa1f</id>
   <nextMetaDataId>4</nextMetaDataId>
   <name>FlatFileCsvBundle</name>
-  <description>Version: 0.9.32
-Reuse existing CSV service API URL for replay #3747
+  <description>Version: 0.9.33
+Updated the CSV replay endpoint from /replay/csv to /replay/flatfile/csv in the FlatFileCsvBundle channel.
 </description>
-  <revision>73</revision>
+  <revision>12</revision>
   <sourceConnector version="26.9.0">
     <metaDataId>0</metaDataId>
     <name>sourceConnector</name>
@@ -99,7 +99,7 @@ var requestedPath = sourceMap.get(&apos;contextPath&apos;);
 channelMap.put(&apos;requestUri&apos;, requestedPath);
 
 // Check whether this is a CSV replay request
-if (requestedPath === &apos;/replay/csv&apos; || requestedPath === &apos;/replay/csv/&apos;) {
+if (requestedPath === &apos;/replay/flatfile/csv&apos; || requestedPath === &apos;/replay/flatfile/csv/&apos;) {
 
     logger.info(&apos;[CHANNEL: &apos; + channelName + &apos;] CSV Replay request received&apos;);
 
@@ -354,8 +354,8 @@ channelMap.put(&apos;tenantId&apos;, tenantId);
 
 
 
-if (requestedPath.toLowerCase() === &apos;/replay/csv&apos; ||
-    requestedPath.toLowerCase() === &apos;/replay/csv/&apos;) {
+if (requestedPath.toLowerCase() === &apos;/replay/flatfile/csv&apos; ||
+    requestedPath.toLowerCase() === &apos;/replay/flatfile/csv/&apos;) {
 
     var startDate = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-StartDate&apos;);
     var endDate = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-EndDate&apos;);
@@ -806,7 +806,7 @@ if (contextPath === &apos;/healthcheck&apos;) {
 }
 
 // CSV REPLAY
-if (contextPath === &apos;/replay/csv&apos;) {
+if (contextPath === &apos;/replay/flatfile/csv&apos;) {
 
     if (httpMethod === &apos;GET&apos;) {
         return true;
@@ -1412,7 +1412,7 @@ return;</undeployScript>
     <metadata>
       <enabled>true</enabled>
       <lastModified>
-        <time>1797849503656</time>
+        <time>1797861111338</time>
         <timezone>Asia/Kolkata</timezone>
       </lastModified>
       <pruningSettings>
@@ -1885,8 +1885,8 @@ function generateUuid() {
     </codeTemplateLibraries>
     <channelTags>
       <channelTag>
-        <id>146de6d4-5641-4633-bcb8-23d1fbb72656</id>
-        <name>0_9_32</name>
+        <id>436129d2-a17d-4901-a9c7-34c6daaa65ce</id>
+        <name>0_9_33</name>
         <channelIds>
           <string>00340250-ce9b-4d83-a27b-a49a7cb1fa1f</string>
         </channelIds>

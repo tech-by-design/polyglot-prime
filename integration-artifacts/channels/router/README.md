@@ -2,7 +2,7 @@
 
 This folder contains `RouterChannel.xml`, the BridgeLink channel that serves as the single entry point for 1115 API traffic. It checks the request's origin, host and client certificate, then forwards the request to the matching ingestion channel on `localhost`.
 
-**Version:** 0.2.27 (adds routing for the historical FHIR bundle replay API)
+**Version:** 0.2.29 (adds replay routing for FHIR, CCDA, HL7v2 and CSV flat-file submissions)
 
 ---
 
@@ -31,6 +31,10 @@ The source transformer reads the request `contextPath` and sets `destinationUrl`
 | `/ccda/Bundle`, `/ccda/Bundle/$validate` | `http://localhost:9002/...` | TechBD CCD Workflow |
 | `/flatfile/csv/Bundle`, `/flatfile/csv/Bundle/$validate` | `http://localhost:9004/...` | FlatFileCsvBundle |
 | `/hl7v2/Bundle`, `/hl7v2/Bundle/$validate` | `http://localhost:9006/...` | TechBD HL7 Workflow |
+| `/replay/Bundle` | `http://localhost:9003/replay/Bundle` | FhirBundleSubmission |
+| `/replay/ccda` | `http://localhost:9002/replay/ccda` | TechBD CCD Workflow |
+| `/replay/hl7v2` | `http://localhost:9006/replay/hl7v2` | TechBD HL7 Workflow |
+| `/replay/flatfile/csv` | `http://localhost:9004/replay/flatfile/csv` | FlatFileCsvBundle |
 
 For HL7v2 paths, the router rejects multipart requests that carry no file part with a `400` OperationOutcome before forwarding (the "zero-file guard").
 

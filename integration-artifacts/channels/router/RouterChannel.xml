@@ -2,9 +2,9 @@
   <id>439731b6-d490-42cc-a4f8-a15c50ee2fe9</id>
   <nextMetaDataId>4</nextMetaDataId>
   <name>RouterChannel</name>
-  <description>Version: 0.2.28
-Fixed CORS issues across Swagger endpoints and implemented appropriate error messages when client certificates are not provided.</description>
-  <revision>14</revision>
+  <description>Version: 0.2.29
+adds replay routing for FHIR, CCDA, HL7v2 and CSV flat-file submissions</description>
+  <revision>36</revision>
   <sourceConnector version="26.6.0">
     <metaDataId>0</metaDataId>
     <name>sourceConnector</name>
@@ -254,6 +254,26 @@ else if (requestedPath == &quot;/hl7v2/Bundle/$validate/&quot; || requestedPath 
 else if (requestedPath == &quot;/Bundle/replay/&quot; || requestedPath == &quot;/Bundle/replay&quot;) {
 	channelMap.put(&apos;destinationUrl&apos;, &quot;http://localhost:9005&quot; + requestedPath);	
 	logger.info(logPrefix + &quot;Replay validation  RouterChannel &quot;);
+}
+
+else if (requestedPath == &quot;/replay/Bundle/&quot; || requestedPath == &quot;/replay/Bundle&quot;) {
+	channelMap.put(&apos;destinationUrl&apos;, &quot;http://localhost:9003&quot; + requestedPath);	
+	logger.info(logPrefix + &quot;Replay  RouterChannel &quot;);
+}
+
+else if (requestedPath == &quot;/replay/ccda/&quot; || requestedPath == &quot;/replay/ccda&quot;) {
+	channelMap.put(&apos;destinationUrl&apos;, &quot;http://localhost:9002&quot; + requestedPath);	
+	logger.info(logPrefix + &quot;CCDA Replay  RouterChannel &quot;);
+}
+
+else if (requestedPath == &quot;/replay/hl7v2/&quot; || requestedPath == &quot;/replay/hl7v2&quot;) {
+	channelMap.put(&apos;destinationUrl&apos;, &quot;http://localhost:9006&quot; + requestedPath);	
+	logger.info(logPrefix + &quot;HL7 Replay  RouterChannel &quot;);
+}
+
+else if (requestedPath == &quot;/replay/flatfile/csv/&quot; || requestedPath == &quot;/replay/flatfile/csv&quot;) {
+	channelMap.put(&apos;destinationUrl&apos;, &quot;http://localhost:9004&quot; + requestedPath);
+	logger.info(logPrefix + &quot;CSV FlatFile Replay  RouterChannel &quot;);
 }
 
 //else if (requestedPath == &quot;/historical-replay/Bundle/&quot; ||
@@ -1694,7 +1714,7 @@ return;</undeployScript>
     <metadata>
       <enabled>true</enabled>
       <lastModified>
-        <time>1792055211828</time>
+        <time>1797860040414</time>
         <timezone>Asia/Calcutta</timezone>
       </lastModified>
       <pruningSettings>
@@ -1705,8 +1725,8 @@ return;</undeployScript>
     </metadata>
     <channelTags>
       <channelTag>
-        <id>c262e39d-04e7-4b69-89b4-016b015ade06</id>
-        <name>0_2_28</name>
+        <id>a99cb564-9c4e-4aaa-b1f2-9ac92163260d</id>
+        <name>0_2_29</name>
         <channelIds>
           <string>28be0628-cfe1-4c16-8acc-4a53928c9c34</string>
           <string>417892cd-09d4-47fe-b7c9-c7164db71938</string>

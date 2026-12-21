@@ -78,6 +78,22 @@ This repository contains two BridgeLink channels used for handling and validatin
 
 ---
 
+### 3. **Fhir Bundlle Replay**
+- **Channel Name**: `FhirBundlleSubmission`
+- **Purpose**: Replay FHIR Bundles with missing natures.
+- **Endpoints**: 
+  - `POST /replay/Bundle/` or `POST /replay/Bundle`
+- **Port**: `9003`
+- **Host**: `0.0.0.0`
+- **Required Headers**:
+  - `X-TechBD-StartDate` - Start date for replay (YYYY-MM-DD)
+  - `X-TechBD-EndDate` - End date for replay (YYYY-MM-DD)
+- **Optional Headers**:
+  - `X-TechBD-Tenant-ID` - Tenant ID (database tenant UUID)
+  - `X-TechBD-Interaction-ID` - FHIR hub interaction ID to restrict replay to a specific bundle
+
+---
+
 ## 🔧 Common Features & Comparison
 
 | Feature | FhirBundlleSubmission | FhirBundlleValidation |
