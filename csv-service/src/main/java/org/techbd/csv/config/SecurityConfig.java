@@ -41,6 +41,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/").permitAll()
                         .requestMatchers(HttpMethod.POST, "/flatfile/csv/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/replay/csv", "/replay/csv/").permitAll()
                         .requestMatchers("/api/features/**").permitAll()
                         .requestMatchers("/feature").permitAll()
                         .requestMatchers("/csv-service/features/**").permitAll()
