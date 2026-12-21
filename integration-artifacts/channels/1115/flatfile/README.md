@@ -63,7 +63,7 @@ The `FlatFileCsvBundle` channel also supports replaying incomplete CSV submissio
   - Validates required replay headers and date range
   - Separates normal CSV submission and replay destination processing
   - Bypasses multipart file validation for replay requests
-  - Retrieves CSV replay service API URL from Lookup Manager
+  - Reuses the existing CSV service API URL (`TECHBD_CSV_SERVICE_API_URL`) from Lookup Manager for replay requests
   - Forwards replay requests to the Java CSV service
   - Preserves original interaction IDs and relationships
   - Prevents duplicate creation of existing CSV natures
@@ -215,7 +215,7 @@ The replay API returns a JSON response containing:
 
 - The `FlatFileCsvBundle` channel must be deployed and running.
 - The Java CSV service must be deployed with CSV replay API support.
-- The `TECHBD_CSV_SERVICE_REPLAY_API_URL` lookup value must be configured.
+- The existing `TECHBD_CSV_SERVICE_API_URL` lookup value must be configured for both normal CSV submission and replay.
 - The required PostgreSQL replay functions must be available in the database.
 - The original CSV ZIP archive must be available for CSV nature recovery.
 - The `FhirBundleSubmission` channel must be deployed and running when FHIR replay is required.
@@ -288,14 +288,18 @@ An HTTP 200 response does not necessarily indicate that all missing natures have
 
 **FlatFileCsvBundle** uses Lookup Manager for:
 
-- `TECHBD_CSV_SERVICE_API_URL` - CSV service endpoint URL
-- `TECHBD_CSV_SERVICE_REPLAY_API_URL` - Java CSV replay service base URL used to invoke the `/replay/csv` endpoint
+- `TECHBD_CSV_SERVICE_API_URL` - Shared Java CSV service base URL for normal CSV submission and replay
 - `MC_VALID_FHIR_URLS` - Comma-separated list of valid FHIR URLs
 - Lookup cache TTL: 20 days (480 hours)
 
-The CSV replay service base URL must be configured for the corresponding deployment environment.
+The CSV service base URL must be configured for the corresponding deployment environment.
 
-Normal CSV submission and CSV replay requests use their respective service URL configurations.
+Normal CSV submission and CSV replay use the same base URL with their respective endpoint paths:
+
+- Normal CSV submission: `/flatfile/csv/Bundle`
+- CSV replay: `/replay/csv`
+
+No separate Lookup Manager configuration is required for CSV replay.
 
 ---
 
@@ -405,3 +409,4 @@ curl -X GET http://localhost:9005/healthcheck
 - [Code Templates](../../../code-templates/README.md)
 - [Lookup Manager](../../../lookup-manager/README.md)
 - [Integration Artifacts Index](../../../README.md)
+- 
