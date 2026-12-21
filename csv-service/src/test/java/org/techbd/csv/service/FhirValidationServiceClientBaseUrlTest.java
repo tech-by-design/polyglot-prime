@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test;
 
 class FhirValidationServiceClientBaseUrlTest {
 
-    private static final String BASE_URL = "http://localhost:9003";
+    private static final String BASE_URL = System.getenv().getOrDefault("TECHBD_BL_BASEURL", "http://localhost:9003");
 
     private FhirValidationServiceClient client() {
         return new FhirValidationServiceClient(
