@@ -92,6 +92,21 @@ This BridgeLink channel provides a unified workflow for processing and validatin
 
 ---
 
+### 5. **HL7V2 Replay**
+- **Purpose**: Replay HL7V2 files with missing natures.
+- **Endpoints**: 
+  - `POST /replay/hl7v2/` or `POST /replay/hl7v2`
+- **Port**: `9006`
+- **Host**: `0.0.0.0`
+- **Required Headers**:
+  - `X-TechBD-StartDate` - Start date for replay (YYYY-MM-DD)
+  - `X-TechBD-EndDate` - End date for replay (YYYY-MM-DD)
+- **Optional Headers**:
+  - `X-TechBD-Tenant-ID` - Tenant ID (database tenant UUID)
+  - `X-TechBD-Interaction-ID` - FHIR hub interaction ID to restrict replay to a specific bundle
+
+---
+
 ## 🗄️ Database Integration
 
 The channel uses jOOQ to interact with PostgreSQL for storing:
