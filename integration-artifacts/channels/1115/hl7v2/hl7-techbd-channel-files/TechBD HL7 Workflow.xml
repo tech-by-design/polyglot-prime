@@ -2,8 +2,8 @@
   <id>b93c86f6-8ddf-4d53-8696-4a09d93bfaa7</id>
   <nextMetaDataId>5</nextMetaDataId>
   <name>TechBD HL7 Workflow</name>
-  <description>Version: 0.1.57
-Implemented replay of HL7V2 files to insert the missing natures.</description>
+  <description>Version: 0.1.58
+Implemented replay of HL7V2 files to insert the missing natures. Fixed issue with responseMap in the deploy.</description>
   <revision>104</revision>
   <sourceConnector version="26.9.0">
     <metaDataId>0</metaDataId>
@@ -3335,7 +3335,7 @@ try {
 
 } catch (e) {
     logger.error(&quot;❌ Error fetching FHIR Replay API URL: &quot; + e);
-    setErrorResponse(500, &quot;Failed to load FHIR Replay API URL&quot;);
+    //setErrorResponse(500, &quot;Failed to load FHIR Replay API URL&quot;);
     throw e;
 }
 
@@ -3539,7 +3539,7 @@ return;</undeployScript>
     <metadata>
       <enabled>true</enabled>
       <lastModified>
-        <time>1797597575334</time>
+        <time>1797861846117</time>
         <timezone>Asia/Calcutta</timezone>
       </lastModified>
       <pruningSettings>
@@ -3551,8 +3551,8 @@ return;</undeployScript>
     </metadata>
     <channelTags>
       <channelTag>
-        <id>f52385f4-517e-4675-86a0-cb528d9b1175</id>
-        <name>0_1_57</name>
+        <id>e44b9064-4d65-4c17-9129-bb15fa47b38a</id>
+        <name>0_1_58</name>
         <channelIds>
           <string>b93c86f6-8ddf-4d53-8696-4a09d93bfaa7</string>
         </channelIds>
