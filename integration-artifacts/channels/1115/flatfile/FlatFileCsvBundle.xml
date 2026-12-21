@@ -1,55 +1,25 @@
-<channel version="26.3.1">
+<channel version="26.9.0">
   <id>00340250-ce9b-4d83-a27b-a49a7cb1fa1f</id>
-  <nextMetaDataId>2</nextMetaDataId>
+  <nextMetaDataId>4</nextMetaDataId>
   <name>FlatFileCsvBundle</name>
-  <description>Version: 0.9.30
-Implemented Default Header Handling for FlatFile CSV Bundle
+  <description>Version: 0.9.31
+Implement CSV replay API routing and request handling
 </description>
-  <revision>39</revision>
-  <sourceConnector version="26.3.1">
+  <revision>66</revision>
+  <sourceConnector version="26.9.0">
     <metaDataId>0</metaDataId>
     <name>sourceConnector</name>
-    <properties class="com.mirth.connect.connectors.http.HttpReceiverProperties" version="26.3.1">
+    <properties class="com.mirth.connect.connectors.http.HttpReceiverProperties" version="26.9.0">
       <pluginProperties>
-        <com.mirth.connect.plugins.ssl.SSLSettingsProperties version="26.3.1">
-  <sslEnabled>false</sslEnabled>
-          <mutualTlsEnabled>true</mutualTlsEnabled>
-          <mutualTlsMigrated>true</mutualTlsMigrated>
-          <clientCertValidationEnabled>true</clientCertValidationEnabled>
-          <clientCertOptionalEnabled>false</clientCertOptionalEnabled>
-          <serverCertValidationEnabled>true</serverCertValidationEnabled>
-          <verifyHostname>false</verifyHostname>
-          <keystorePath/>
-          <keystorePassword/>
-          <certAlias/>
-          <certPassword/>
-          <truststorePath/>
-          <truststorePassword/>
-          <tls13>true</tls13>
-          <tls12>true</tls12>
-          <tls11>false</tls11>
-          <keystoreType/>
-          <truststoreType/>
-          <keystoreSettingFromSystem>false</keystoreSettingFromSystem>
-          <keystoreUid/>
-          <myCertificateAlias/>
-          <truststoreSettingFromSystem>false</truststoreSettingFromSystem>
-          <truststoreUid/>
-          <validationMode>pkix</validationMode>
-          <revocationMode>disabled</revocationMode>
-          <softFailIfResponderUnavailable>false</softFailIfResponderUnavailable>
-          <pinnedLeafPins/>
-          <subjectSanFilterPatterns/>
-        </com.mirth.connect.plugins.ssl.SSLSettingsProperties>
-        <com.mirth.connect.plugins.httpauth.NoneHttpAuthProperties version="26.3.1">
+        <com.mirth.connect.plugins.httpauth.NoneHttpAuthProperties version="26.9.0">
   <authType>NONE</authType>
         </com.mirth.connect.plugins.httpauth.NoneHttpAuthProperties>
       </pluginProperties>
-      <listenerConnectorProperties version="26.3.1">
+      <listenerConnectorProperties version="26.9.0">
         <host>0.0.0.0</host>
         <port>9004</port>
       </listenerConnectorProperties>
-      <sourceConnectorProperties version="26.3.1">
+      <sourceConnectorProperties version="26.9.0">
         <responseVariable>fhirResponse</responseVariable>
         <respondAfterProcessing>true</respondAfterProcessing>
         <processBatch>false</processBatch>
@@ -112,13 +82,76 @@ Implemented Default Header Handling for FlatFile CSV Bundle
         </com.mirth.connect.connectors.http.HttpStaticResource>
       </staticResources>
     </properties>
-    <transformer version="26.3.1">
+    <transformer version="26.9.0">
       <elements>
-        <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.3.1">
+        <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.9.0">
           <name>lookup_manager</name>
           <sequenceNumber>0</sequenceNumber>
           <enabled>true</enabled>
           <script>logger.info(&apos;[CHANNEL: &apos;+ channelName +&apos;  Lookup Manager Loader starts &apos;);
+
+
+// =============================================
+// CSV REPLAY - REQUEST HEADER HANDLING
+// =============================================
+
+var requestedPath = sourceMap.get(&apos;contextPath&apos;);
+channelMap.put(&apos;requestUri&apos;, requestedPath);
+
+// Check whether this is a CSV replay request
+if (requestedPath === &apos;/replay/csv&apos; || requestedPath === &apos;/replay/csv/&apos;) {
+
+    logger.info(&apos;[CHANNEL: &apos; + channelName + &apos;] CSV Replay request received&apos;);
+
+    // Read replay headers
+    var startDate = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-StartDate&apos;);
+    var endDate = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-EndDate&apos;);
+    var tenantId = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Tenant-ID&apos;);
+    var interactionID = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Interaction-ID&apos;);
+
+    // Validate required date headers
+    if (startDate == null || String(startDate).trim() === &apos;&apos;) {
+        setErrorResponse(400, &apos;Missing required header: X-TechBD-StartDate&apos;);
+        throw &apos;Missing X-TechBD-StartDate header&apos;;
+    }
+
+    if (endDate == null || String(endDate).trim() === &apos;&apos;) {
+        setErrorResponse(400, &apos;Missing required header: X-TechBD-EndDate&apos;);
+        throw &apos;Missing X-TechBD-EndDate header&apos;;
+    }
+
+    // Store replay filters
+    channelMap.put(&apos;startDate&apos;, String(startDate).trim());
+    channelMap.put(&apos;endDate&apos;, String(endDate).trim());
+    channelMap.put(&apos;tenantId&apos;, tenantId == null ? &apos;&apos; : String(tenantId).trim());
+    channelMap.put(&apos;interactionID&apos;, interactionID == null ? &apos;&apos; : String(interactionID).trim());
+
+    // Generate interaction ID if not provided
+    var replayInteractionId = interactionID;
+
+    if (replayInteractionId == null || String(replayInteractionId).trim() === &apos;&apos;) {
+        replayInteractionId = generateUuid();
+    }
+
+    channelMap.put(&apos;interactionId&apos;, String(replayInteractionId).trim());
+
+    // Mark request as CSV replay
+    channelMap.put(&apos;isCsvReplay&apos;, true);
+
+    logger.info(&apos;[CHANNEL: &apos; + channelName + &apos;] CSV Replay filters: &apos; +
+        &apos;StartDate=&apos; + startDate +
+        &apos;, EndDate=&apos; + endDate +
+        &apos;, TenantID=&apos; + tenantId +
+        &apos;, InteractionID=&apos; + replayInteractionId);
+
+} else {
+
+    channelMap.put(&apos;isCsvReplay&apos;, false);
+
+
+
+
+
 &#xd;var rawHeader = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-DataLake-API-URL&apos;);
 var incomingHeader = rawHeader == null ? &quot;&quot; : String(rawHeader).trim();&#xd;
  
@@ -293,33 +326,103 @@ try {
     logger.error(&quot; Error processing DataLedger diagnostics secret: &quot; + e.message);
 }
 
-logger.info(&apos;[CHANNEL: &apos;+ channelName +&apos;  Lookup Manager Loader end &apos;);</script>
+}
+
+// For Replay
+
+try {
+    var csvReplayServiceUrl = LookupHelper.get(
+        &quot;Config&quot;,
+        &quot;TECHBD_CSV_SERVICE_REPLAY_API_URL&quot;
+    );
+
+    if (!csvReplayServiceUrl || csvReplayServiceUrl.trim() === &quot;&quot;) {
+        throw &quot;AWS Secret for CSV Replay Service URL returned empty.&quot;;
+    }
+
+    channelMap.put(&quot;CSV_REPLAY_API_URL&quot;, csvReplayServiceUrl);
+    globalMap.put(&quot;csvReplayApiUrl&quot;, csvReplayServiceUrl);
+
+    logger.info(&quot;CSV Replay Service API URL loaded from Lookup Manager&quot;);
+
+} catch (e) {
+    logger.error(&quot;Error fetching CSV Replay Service API URL: &quot; + e);
+    setErrorResponse(500, &quot;Failed to load CSV Replay Service API URL&quot;);
+    throw e;
+}
+
+logger.info(&apos;[CHANNEL: &apos;+ channelName +&apos;  Lookup Manager Loader end &apos;);1</script>
         </com.mirth.connect.plugins.javascriptstep.JavaScriptStep>
-        <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.3.1">
+        <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.9.0">
           <name>Validate HTTP Request and collect headers</name>
           <sequenceNumber>1</sequenceNumber>
           <enabled>true</enabled>
-          <script>// Access the required header values using getHeader method
-var incomingInteractionId = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Interaction-ID&apos;);
-var interactionId;
+          <script>var requestedPath = String(sourceMap.get(&apos;contextPath&apos;) || &apos;&apos;)
+    .trim()
+    .replace(/\/+$/, &apos;&apos;);
 
-if (incomingInteractionId != null &amp;&amp; incomingInteractionId.trim() !== &apos;&apos;) {
-    interactionId = incomingInteractionId;
-}
-else {
-    interactionId = generateUuid();
-}
-channelMap.put(&apos;interactionId&apos;, interactionId);
-logger.info(&quot;[CHANNEL: &quot;+ channelName +&quot;] interactionId: &quot; + interactionId);
+channelMap.put(&apos;requestUri&apos;, requestedPath);
+
+logger.info(&apos;[CSV REPLAY DEBUG] Requested path: [&apos; + requestedPath + &apos;]&apos;);
+logger.info(&apos;[CSV REPLAY DEBUG] HTTP method: [&apos; + sourceMap.get(&apos;method&apos;) + &apos;]&apos;);
+
+var incomingInteractionId = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Interaction-ID&apos;);
+var interactionId = (incomingInteractionId != null &amp;&amp;
+    String(incomingInteractionId).trim() !== &apos;&apos;)
+    ? String(incomingInteractionId).trim()
+    : generateUuid();
+
 var tenantId = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Tenant-ID&apos;);
 channelMap.put(&apos;tenantId&apos;, tenantId);
+
+
+
+if (requestedPath.toLowerCase() === &apos;/replay/csv&apos; ||
+    requestedPath.toLowerCase() === &apos;/replay/csv/&apos;) {
+
+    var startDate = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-StartDate&apos;);
+    var endDate = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-EndDate&apos;);
+
+    if (startDate == null || String(startDate).trim() === &apos;&apos;) {
+        setErrorResponse(400, &apos;Missing X-TechBD-StartDate&apos;);
+        throw &apos;Missing X-TechBD-StartDate&apos;;
+    }
+
+    if (endDate == null || String(endDate).trim() === &apos;&apos;) {
+        setErrorResponse(400, &apos;Missing X-TechBD-EndDate&apos;);
+        throw &apos;Missing X-TechBD-EndDate&apos;;
+    }
+
+     channelMap.put(&apos;startDate&apos;, String(startDate).trim());
+	channelMap.put(&apos;endDate&apos;, String(endDate).trim());
+	channelMap.put(&apos;interactionId&apos;, interactionId);
+	
+	// Preserve only the caller-supplied interaction ID for replay filtering
+	channelMap.put(
+	    &apos;replayFilterInteractionId&apos;,
+	    incomingInteractionId == null
+	        ? &apos;&apos;
+	        : String(incomingInteractionId).trim()
+	);
+
+channelMap.put(&apos;isCsvReplay&apos;, true);
+
+channelMap.put(&apos;isCsvReplay&apos;, true);
+
+} else {
+
+    channelMap.put(&apos;isCsvReplay&apos;, false);
+    channelMap.put(&apos;interactionId&apos;, interactionId);
+
+    logger.info(&quot;[CHANNEL: &quot; + channelName + &quot;] interactionId: &quot; + interactionId);
+
+
+
 var userAgent = $(&apos;headers&apos;).getHeader(&apos;User-Agent&apos;);
 channelMap.put(&apos;userAgent&apos;, userAgent);
 var headers = $(&apos;headers&apos;);
 logger.info(&quot;[CHANNEL: &quot;+ channelName +&quot;] HEADERS OBJECT: &quot; + $(&apos;headers&apos;));
 
-var requestedPath = sourceMap.get(&apos;contextPath&apos;);
-channelMap.put(&quot;requestUri&quot;, requestedPath);
 
 
 // Parse the incoming request (assumes multipart form data)
@@ -414,8 +517,6 @@ if (tenantId == null || String(tenantId).trim() === &quot;&quot;) {
 }
 
 ///////////////////////////////////////////////////////////////////////////
-// Parse the incoming request (assumes multipart form data)
-var rawData = connectorMessage.getRawData();
 
 // Check if rawData is empty
 if (!rawData || rawData.trim().length === 0) {
@@ -533,13 +634,25 @@ if (!hasCsvFile) {
     $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Validation-Severity-Level&apos;) || &quot;&quot;
 ).trim() || &quot;error&quot;;
 
-channelMap.put(&quot;severityLevel&quot;, severityLevel);</script>
+channelMap.put(&quot;severityLevel&quot;, severityLevel);
+}</script>
         </com.mirth.connect.plugins.javascriptstep.JavaScriptStep>
-        <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.3.1">
+        <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.9.0">
           <name>FHIR validation and submission</name>
           <sequenceNumber>2</sequenceNumber>
           <enabled>true</enabled>
-          <script>/* ----------------- Compact SimpleMultipartFile (in-memory) ----------------- */
+          <script>var requestedPath = String(sourceMap.get(&apos;contextPath&apos;) || &apos;&apos;)
+    .trim()
+    .replace(/\/+$/, &apos;&apos;)
+    .toLowerCase();
+
+if (requestedPath === &apos;/replay/csv&apos;) {
+
+    logger.info(&apos;[CSV REPLAY] Skipping multipart body parsing&apos;);
+
+} else {
+
+/* ----------------- Compact SimpleMultipartFile (in-memory) ----------------- */
 function SimpleMultipartFile(originalFilename, contentType, contentBytes) {
     this.originalFilename = originalFilename;
     this.contentType = contentType || null;
@@ -625,29 +738,31 @@ channelMap.put(&quot;multipartBoundary&quot;, multipartBoundary);
 channelMap.put(&quot;multipartFileName&quot;, filename);
 channelMap.put(&quot;multipartContentType&quot;, &quot;application/zip&quot;);
 
-logger.info(&quot;[CHANNEL: &quot;+ channelName +&quot;] Prepared multipart/form-data for destination, size: &quot; + fullBodyBytes.length);</script>
+logger.info(&quot;[CHANNEL: &quot;+ channelName +&quot;] Prepared multipart/form-data for destination, size: &quot; + fullBodyBytes.length);
+
+}</script>
         </com.mirth.connect.plugins.javascriptstep.JavaScriptStep>
       </elements>
       <inboundTemplate encoding="base64"></inboundTemplate>
       <outboundTemplate encoding="base64"></outboundTemplate>
       <inboundDataType>RAW</inboundDataType>
       <outboundDataType>RAW</outboundDataType>
-      <inboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.3.1">
-        <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.3.1">
+      <inboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+        <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
           <splitType>JavaScript</splitType>
           <batchScript></batchScript>
         </batchProperties>
       </inboundProperties>
-      <outboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.3.1">
-        <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.3.1">
+      <outboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+        <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
           <splitType>JavaScript</splitType>
           <batchScript></batchScript>
         </batchProperties>
       </outboundProperties>
     </transformer>
-    <filter version="26.3.1">
+    <filter version="26.9.0">
       <elements>
-        <com.mirth.connect.plugins.javascriptrule.JavaScriptRule version="26.3.1">
+        <com.mirth.connect.plugins.javascriptrule.JavaScriptRule version="26.9.0">
           <name>Http method and url checking</name>
           <sequenceNumber>0</sequenceNumber>
           <enabled>true</enabled>
@@ -713,6 +828,23 @@ if (contextPath === &apos;/healthcheck&apos;) {
     return methodNotAllowed();
 }
 
+// CSV REPLAY
+if (contextPath === &apos;/replay/csv&apos;) {
+
+    if (httpMethod === &apos;GET&apos;) {
+        return true;
+    }
+
+    if (httpMethod === &apos;OPTIONS&apos;) {
+        responseMap.put(&apos;responseStatusCode&apos;, 204);
+        responseMap.put(&apos;responseContentType&apos;, &apos;application/json&apos;);
+        responseMap.put(&apos;responseBody&apos;, &apos;&apos;);
+        return false;
+    }
+
+    return methodNotAllowed();
+}
+
 /* =====================================
    3️⃣ CSV BUNDLE
 ===================================== */
@@ -771,12 +903,12 @@ function notFound() {
     <waitForPrevious>true</waitForPrevious>
   </sourceConnector>
   <destinationConnectors>
-    <connector version="26.3.1">
+    <connector version="26.9.0">
       <metaDataId>1</metaDataId>
       <name>dest_bundle</name>
-      <properties class="com.mirth.connect.connectors.js.JavaScriptDispatcherProperties" version="26.3.1">
+      <properties class="com.mirth.connect.connectors.js.JavaScriptDispatcherProperties" version="26.9.0">
         <pluginProperties/>
-        <destinationConnectorProperties version="26.3.1">
+        <destinationConnectorProperties version="26.9.0">
           <queueEnabled>false</queueEnabled>
           <sendFirst>false</sendFirst>
           <retryIntervalMillis>10000</retryIntervalMillis>
@@ -929,44 +1061,267 @@ channelMap.put(&quot;fhirResponseCode&quot;, responseCode);
 responseMap.put(&apos;fhirResponse&apos;, responseStr);
 </script>
       </properties>
-      <transformer version="26.3.1">
+      <transformer version="26.9.0">
         <elements/>
         <inboundTemplate encoding="base64"></inboundTemplate>
         <outboundTemplate encoding="base64"></outboundTemplate>
         <inboundDataType>RAW</inboundDataType>
         <outboundDataType>RAW</outboundDataType>
-        <inboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.3.1">
-          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.3.1">
+        <inboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
             <splitType>JavaScript</splitType>
             <batchScript></batchScript>
           </batchProperties>
         </inboundProperties>
-        <outboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.3.1">
-          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.3.1">
+        <outboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
             <splitType>JavaScript</splitType>
             <batchScript></batchScript>
           </batchProperties>
         </outboundProperties>
       </transformer>
-      <responseTransformer version="26.3.1">
+      <responseTransformer version="26.9.0">
         <elements/>
         <inboundDataType>RAW</inboundDataType>
         <outboundDataType>RAW</outboundDataType>
-        <inboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.3.1">
-          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.3.1">
+        <inboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
             <splitType>JavaScript</splitType>
             <batchScript></batchScript>
           </batchProperties>
         </inboundProperties>
-        <outboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.3.1">
-          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.3.1">
+        <outboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
             <splitType>JavaScript</splitType>
             <batchScript></batchScript>
           </batchProperties>
         </outboundProperties>
       </responseTransformer>
-      <filter version="26.3.1">
+      <filter version="26.9.0">
+        <elements>
+          <com.mirth.connect.plugins.javascriptrule.JavaScriptRule version="26.9.0">
+            <name>isCsvReplay1</name>
+            <sequenceNumber>0</sequenceNumber>
+            <enabled>true</enabled>
+            <script>var isCsvReplay = channelMap.get(&apos;isCsvReplay&apos;);
+
+return String(isCsvReplay) !== &apos;true&apos;;</script>
+          </com.mirth.connect.plugins.javascriptrule.JavaScriptRule>
+        </elements>
+      </filter>
+      <transportName>JavaScript Writer</transportName>
+      <mode>DESTINATION</mode>
+      <enabled>true</enabled>
+      <waitForPrevious>true</waitForPrevious>
+    </connector>
+    <connector version="26.9.0">
+      <metaDataId>3</metaDataId>
+      <name>dest_replay_csv</name>
+      <properties class="com.mirth.connect.connectors.js.JavaScriptDispatcherProperties" version="26.9.0">
+        <pluginProperties/>
+        <destinationConnectorProperties version="26.9.0">
+          <queueEnabled>false</queueEnabled>
+          <sendFirst>false</sendFirst>
+          <retryIntervalMillis>10000</retryIntervalMillis>
+          <regenerateTemplate>false</regenerateTemplate>
+          <retryCount>0</retryCount>
+          <rotate>false</rotate>
+          <includeFilterTransformer>false</includeFilterTransformer>
+          <threadCount>1</threadCount>
+          <threadAssignmentVariable></threadAssignmentVariable>
+          <validateResponse>false</validateResponse>
+          <resourceIds class="linked-hash-map">
+            <entry>
+              <string>Default Resource</string>
+              <string>[Default Resource]</string>
+            </entry>
+          </resourceIds>
+          <queueBufferSize>1000</queueBufferSize>
+          <reattachAttachments>true</reattachAttachments>
+        </destinationConnectorProperties>
+        <script>// =============================================
+// CSV REPLAY DESTINATION
+// GET request to CSV replay service
+// =============================================
+
+var startDate = channelMap.get(&apos;startDate&apos;);
+var endDate = channelMap.get(&apos;endDate&apos;);
+var tenantId = channelMap.get(&apos;tenantId&apos;);
+var interactionId = channelMap.get(&apos;interactionId&apos;);
+var replayFilterInteractionId = channelMap.get(&apos;replayFilterInteractionId&apos;);
+
+// Existing CSV service URL from Lookup Manager
+var csvReplayApiUrl = channelMap.get(&apos;CSV_REPLAY_API_URL&apos;);
+
+// Build replay endpoint URL
+var urlStr = String(csvReplayApiUrl).replace(/\/+$/, &apos;&apos;) + &apos;/replay/csv&apos;;
+
+logger.info(&apos;[CSV REPLAY] Calling URL: &apos; + urlStr);
+
+var DefaultHttpClient =
+    Packages.org.apache.http.impl.client.DefaultHttpClient;
+
+var HttpGet =
+    Packages.org.apache.http.client.methods.HttpGet;
+
+var BasicHeader =
+    Packages.org.apache.http.message.BasicHeader;
+
+var client = new DefaultHttpClient();
+var get = new HttpGet(urlStr);
+
+try {
+
+    // -----------------------------------------
+    // Add replay request headers
+    // -----------------------------------------
+
+    get.setHeader(new BasicHeader(&apos;Accept&apos;, &apos;application/json&apos;));
+
+    get.setHeader(
+        new BasicHeader(&apos;X-TechBD-StartDate&apos;, String(startDate))
+    );
+
+    get.setHeader(
+        new BasicHeader(&apos;X-TechBD-EndDate&apos;, String(endDate))
+    );
+
+    if (tenantId != null &amp;&amp; String(tenantId).trim() !== &apos;&apos;) {
+        get.setHeader(
+            new BasicHeader(&apos;X-TechBD-Tenant-ID&apos;, String(tenantId))
+        );
+    }
+
+    if (replayFilterInteractionId != null &amp;&amp;
+    String(replayFilterInteractionId).trim() !== &apos;&apos;) {
+
+    get.setHeader(
+        new BasicHeader(
+            &apos;X-TechBD-Interaction-ID&apos;,
+            String(replayFilterInteractionId).trim()
+        )
+    );
+}
+
+    // -----------------------------------------
+    // Execute GET request — no request body
+    // -----------------------------------------
+
+    var response = client.execute(get);
+
+    var responseCode = response.getStatusLine().getStatusCode();
+    var responseEntity = response.getEntity();
+
+    var responseStr = &apos;&apos;;
+
+    if (responseEntity != null) {
+
+        var reader = new java.io.BufferedReader(
+            new java.io.InputStreamReader(
+                responseEntity.getContent(), &apos;UTF-8&apos;
+            )
+        );
+
+        var line;
+
+        while ((line = reader.readLine()) != null) {
+            responseStr += line;
+        }
+
+        reader.close();
+    }
+
+    // -----------------------------------------
+    // Capture Java service response
+    // -----------------------------------------
+
+    logger.info(
+        &apos;[CSV REPLAY] Service response (&apos; +
+        responseCode + &apos;): &apos; + responseStr
+    );
+
+    channelMap.put(&apos;csvReplayResponse&apos;, responseStr);
+    channelMap.put(&apos;csvReplayResponseCode&apos;, responseCode);
+
+	   // Return response to original HTTP caller
+	responseMap.put(&apos;responseStatusCode&apos;, responseCode);
+	responseMap.put(&apos;responseContentType&apos;, &apos;application/json&apos;);
+	responseMap.put(&apos;responseBody&apos;, responseStr);
+	
+	// Match the HTTP Listener response configuration
+	responseMap.put(&apos;status&apos;, String(responseCode));
+	responseMap.put(&apos;fhirResponse&apos;, responseStr);
+
+} catch (e) {
+
+    logger.error(&apos;[CSV REPLAY] Error calling replay service: &apos; + e);
+
+    var errorResponse = JSON.stringify({
+        status: &apos;ERROR&apos;,
+        message: &apos;Failed to call CSV replay service&apos;,
+        interactionId: interactionId
+    });
+
+responseMap.put(&apos;responseStatusCode&apos;, 502);
+responseMap.put(&apos;responseContentType&apos;, &apos;application/json&apos;);
+responseMap.put(&apos;responseBody&apos;, errorResponse);
+
+// Match the HTTP Listener response configuration
+responseMap.put(&apos;status&apos;, &apos;502&apos;);
+responseMap.put(&apos;fhirResponse&apos;, errorResponse);
+
+} finally {
+
+    get.releaseConnection();
+    client.getConnectionManager().shutdown();
+}</script>
+      </properties>
+      <transformer version="26.9.0">
         <elements/>
+        <inboundTemplate encoding="base64"></inboundTemplate>
+        <inboundDataType>RAW</inboundDataType>
+        <outboundDataType>RAW</outboundDataType>
+        <inboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
+            <splitType>JavaScript</splitType>
+            <batchScript></batchScript>
+          </batchProperties>
+        </inboundProperties>
+        <outboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
+            <splitType>JavaScript</splitType>
+            <batchScript></batchScript>
+          </batchProperties>
+        </outboundProperties>
+      </transformer>
+      <responseTransformer version="26.9.0">
+        <elements/>
+        <inboundDataType>RAW</inboundDataType>
+        <outboundDataType>RAW</outboundDataType>
+        <inboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
+            <splitType>JavaScript</splitType>
+            <batchScript></batchScript>
+          </batchProperties>
+        </inboundProperties>
+        <outboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
+            <splitType>JavaScript</splitType>
+            <batchScript></batchScript>
+          </batchProperties>
+        </outboundProperties>
+      </responseTransformer>
+      <filter version="26.9.0">
+        <elements>
+          <com.mirth.connect.plugins.javascriptrule.JavaScriptRule version="26.9.0">
+            <name>isCsvReplay2</name>
+            <sequenceNumber>0</sequenceNumber>
+            <enabled>true</enabled>
+            <script>var isCsvReplay = channelMap.get(&apos;isCsvReplay&apos;);
+
+return String(isCsvReplay) === &apos;true&apos;;</script>
+          </com.mirth.connect.plugins.javascriptrule.JavaScriptRule>
+        </elements>
       </filter>
       <transportName>JavaScript Writer</transportName>
       <mode>DESTINATION</mode>
@@ -982,7 +1337,7 @@ return;</postprocessingScript>
   <undeployScript>// This script executes once when the channel is undeployed
 // You only have access to the globalMap and globalChannelMap here to persist data
 return;</undeployScript>
-  <properties version="26.3.1">
+  <properties version="26.9.0">
     <clearGlobalChannelMap>true</clearGlobalChannelMap>
     <messageStorageMode>METADATA</messageStorageMode>
     <encryptData>false</encryptData>
@@ -1065,7 +1420,7 @@ return;</undeployScript>
         <mappingName>interactionId</mappingName>
       </metaDataColumn>
     </metaDataColumns>
-    <attachmentProperties version="26.3.1">
+    <attachmentProperties version="26.9.0">
       <type>None</type>
       <properties/>
     </attachmentProperties>
@@ -1080,24 +1435,486 @@ return;</undeployScript>
     <metadata>
       <enabled>true</enabled>
       <lastModified>
-        <time>1784010856237</time>
-        <timezone>Asia/Calcutta</timezone>
+        <time>1797827939830</time>
+        <timezone>Asia/Kolkata</timezone>
       </lastModified>
       <pruningSettings>
         <archiveEnabled>true</archiveEnabled>
         <pruneErroredMessages>false</pruneErroredMessages>
       </pruningSettings>
-      <userId>10</userId>
+      <userId>1</userId>
     </metadata>
+    <codeTemplateLibraries>
+      <codeTemplateLibrary version="26.9.0">
+        <id>66cf0efd-4f83-4c42-8b8e-71a5c57d9b11</id>
+        <name>TechBD Functions</name>
+        <revision>1</revision>
+        <lastModified>
+          <time>1797251928335</time>
+          <timezone>Asia/Kolkata</timezone>
+        </lastModified>
+        <description></description>
+        <includeNewChannels>true</includeNewChannels>
+        <enabledChannelIds class="sorted-set">
+          <string>00340250-ce9b-4d83-a27b-a49a7cb1fa1f</string>
+          <string>0460bb4e-c120-48cb-bbfd-cca2e19fc90e</string>
+          <string>046f2abb-6a52-417e-aed4-6e5b12e957cf</string>
+          <string>04ef5b0d-3120-4dd4-ba3f-fd7ec1ab1fdb</string>
+          <string>07df4a64-66aa-455c-9f47-5ae9bb0c4a7c</string>
+          <string>0de4f42b-5d9e-4802-b3ab-f8935d7c0d8a</string>
+          <string>172dd367-2b02-4d8a-b998-504605d7d164</string>
+          <string>1771e2fd-3b46-4e64-bbea-0fa03e85671f</string>
+          <string>1a724ef8-4fe2-4646-8dad-5af43ba85de4</string>
+          <string>1c406954-d304-4882-b05d-b513d699785b</string>
+          <string>1c62ac23-fc88-47fa-84aa-f44b2219750e</string>
+          <string>2240d25e-de1d-4c6f-904c-832e7f68a574</string>
+          <string>2440a65b-486b-4f03-8972-8bace78287d3</string>
+          <string>281247c5-fb87-4b56-9691-190174cc834f</string>
+          <string>287a166d-02e5-4266-b198-dab2740d7b02</string>
+          <string>28be0628-cfe1-4c16-8acc-4a53928c9c34</string>
+          <string>2c47f2b9-ebc9-4aa7-bd5f-0bf5f0d6ed39</string>
+          <string>34c181c7-0d84-4960-a2e7-df73d4c4a3cc</string>
+          <string>369df10a-9d27-4b18-a398-f06a2607ae1a</string>
+          <string>38c30482-47ef-41e0-b6f3-fa56e8bc76ae</string>
+          <string>3ab2e65e-b5fd-448d-b879-e42bc1a00203</string>
+          <string>3c5d0850-0841-4603-a1f8-0ee6e9ef8559</string>
+          <string>3d78e317-ccf7-45e2-8cbe-200cbfc5ba21</string>
+          <string>417892cd-09d4-47fe-b7c9-c7164db71938</string>
+          <string>439731b6-d490-42cc-a4f8-a15c50ee2fe9</string>
+          <string>43c53c2d-beb1-476b-b497-096fd565fe06</string>
+          <string>47283a5e-090c-41d7-8b5d-14994d64d395</string>
+          <string>48679919-904a-4913-a593-28f19da61615</string>
+          <string>576131f3-aa5b-4453-929f-1e07d7534e82</string>
+          <string>57b5e566-b5cb-4185-9600-4de0bbf10b84</string>
+          <string>631aa62d-39a7-4cd3-a7bc-a43d73d14853</string>
+          <string>67b29422-6e62-4506-b4db-d4974de82b8c</string>
+          <string>694e29f3-7820-4ce7-85ba-aa90ce8296c9</string>
+          <string>6b9625c8-f150-4229-b632-cb07e388adcd</string>
+          <string>6cd5fbb1-b5f6-4a12-953f-e4af9a074a45</string>
+          <string>6ff46655-b4cc-479a-93b3-98a356f9d6b0</string>
+          <string>76e531c1-d4fe-4108-a740-88365b7a47fc</string>
+          <string>7940022b-7a39-470b-9936-bcf8b2f4982e</string>
+          <string>796d0ae4-5baa-40a3-bc76-ab9af2d025c5</string>
+          <string>7e15f9f1-7c03-419a-8dcd-2e6b56e90503</string>
+          <string>814b471c-b5fa-4f30-861f-134c40762ef6</string>
+          <string>8231df95-a7fa-4367-bd07-a3f892d9cd51</string>
+          <string>83a655f2-bad4-497a-bdfb-7dbe404a7e30</string>
+          <string>89bb549e-d2fc-415f-a784-9f97ac3f1d05</string>
+          <string>8df9ab1a-4845-43cd-9884-81be53cfc87a</string>
+          <string>94d93cc7-9346-4ed6-81f0-767364a29138</string>
+          <string>9f1272c2-47b8-4583-af54-145a88202c3b</string>
+          <string>a09455c6-4e95-4e8c-ba33-735980b6ef27</string>
+          <string>a3ece49e-f52f-40bb-927d-03cc71087ad7</string>
+          <string>a542e427-909f-4963-a374-3a214dcb8bd1</string>
+          <string>a581aac5-930d-4a48-b2c3-d3b7e0aebb4f</string>
+          <string>a68d74fd-c26b-4cd2-885b-b2ad890b8494</string>
+          <string>a8630d07-6ac1-46f8-8d95-01a70ac59206</string>
+          <string>a9d46eba-a9b6-436a-af7a-aaf3a9570c42</string>
+          <string>aa14ae37-7b8e-48c0-8cf0-c0fe150ff9a1</string>
+          <string>aa52ca3d-503a-432e-a446-db5ba9a9aec6</string>
+          <string>ab20f626-8de4-4845-8080-0f2c6b80669a</string>
+          <string>b028255d-3d33-4562-b1a4-6b81c080013e</string>
+          <string>b24d4603-8f5a-4872-89d2-9b474d7ea6db</string>
+          <string>b5462351-f38a-4fe0-bd04-f0175f5aacf7</string>
+          <string>b93c86f6-8ddf-4d53-8696-4a09d93bfaa7</string>
+          <string>bafa98dd-04f2-48ef-babb-4a3bedbcb0ed</string>
+          <string>bb7b54f0-d213-4c09-b315-ad522cc1f2d5</string>
+          <string>bd2f2840-ea03-40fe-b780-64fde42849a9</string>
+          <string>be60d481-5755-4ad7-81ed-246e4af4d86a</string>
+          <string>c1ded0ae-82b0-4f5d-b6ed-85a43e716cb5</string>
+          <string>c53bfb5a-143a-4104-ab9c-ed67ed71521f</string>
+          <string>c5b49016-b136-484c-bc77-04e53122cbdc</string>
+          <string>c7b5084b-e9cd-43e1-9a55-1b1b70e88e62</string>
+          <string>cac50f15-1204-495d-a15e-0f341c494171</string>
+          <string>cd812443-81f7-4523-8d16-1d7af162ca3c</string>
+          <string>d224a326-e089-4653-9f73-fb9b3642cad8</string>
+          <string>d65c4196-a138-448b-880d-52c63a575ceb</string>
+          <string>d77fcb36-3c97-45fe-b8ba-5fdc9bcf1df2</string>
+          <string>d85d0014-300a-46f9-81b7-ad6c6ef1516b</string>
+          <string>deb1f914-4662-4568-bf71-da5a7aecda44</string>
+          <string>e17a4c92-8f3d-4b6a-9c21-5d7f0a2b6e44</string>
+          <string>e216b33f-b7f0-4bac-ba23-7750fa5b2af0</string>
+          <string>e58f5bd0-fee5-4ecb-868f-9a4a7c0ef689</string>
+          <string>ecb5ad78-09f4-4206-81a1-7d9383871580</string>
+          <string>f2d185dd-96c3-4065-bbb9-5044afb7ba80</string>
+          <string>f56adef6-2213-46e0-88fa-851958abc801</string>
+          <string>f6e97e19-1a32-4b8b-b959-633c515defbc</string>
+          <string>f701ba21-58fd-4731-827f-7e2af70c0e52</string>
+          <string>fbdd7c10-ab02-4f4e-ae71-25084a4a0020</string>
+          <string>fcbe4ae0-effd-4980-af36-d923b23fe8c1</string>
+        </enabledChannelIds>
+        <disabledChannelIds class="sorted-set"/>
+        <codeTemplates>
+          <codeTemplate version="26.9.0">
+            <id>030add36-72d6-4bb4-8db4-aa0cc8b906c9</id>
+            <name>setErrorResponse</name>
+            <revision>3</revision>
+            <lastModified>
+              <time>1797663714529</time>
+              <timezone>Asia/Kolkata</timezone>
+            </lastModified>
+            <contextSet>
+              <delegate class="sorted-set">
+                <contextType>GLOBAL_DEPLOY</contextType>
+                <contextType>GLOBAL_UNDEPLOY</contextType>
+                <contextType>GLOBAL_PREPROCESSOR</contextType>
+                <contextType>GLOBAL_POSTPROCESSOR</contextType>
+                <contextType>CHANNEL_DEPLOY</contextType>
+                <contextType>CHANNEL_UNDEPLOY</contextType>
+                <contextType>CHANNEL_PREPROCESSOR</contextType>
+                <contextType>CHANNEL_POSTPROCESSOR</contextType>
+                <contextType>CHANNEL_ATTACHMENT</contextType>
+                <contextType>CHANNEL_BATCH</contextType>
+                <contextType>SOURCE_RECEIVER</contextType>
+                <contextType>SOURCE_FILTER_TRANSFORMER</contextType>
+                <contextType>DESTINATION_FILTER_TRANSFORMER</contextType>
+                <contextType>DESTINATION_DISPATCHER</contextType>
+                <contextType>DESTINATION_RESPONSE_TRANSFORMER</contextType>
+              </delegate>
+            </contextSet>
+            <properties class="com.mirth.connect.model.codetemplates.BasicCodeTemplateProperties">
+              <type>FUNCTION</type>
+              <code>/**&#xd;
+	Util function to set error response.&#xd;
+&#xd;
+	@param {Any} statusCode - &#xd;
+	@param {Any} errorMessage - &#xd;
+	@param {Any} map - &#xd;
+	@return {Any} &#xd;
+*/&#xd;
+function setErrorResponse(statusCode, errorMessage, map) {&#xd;
+    var targetMap = map || responseMap;&#xd;
+&#xd;
+    var json = createJsonResponse(statusCode, errorMessage);&#xd;
+    targetMap.put(&apos;status&apos;, String(statusCode));&#xd;
+    targetMap.put(&apos;responseStatusCode&apos;, statusCode);&#xd;
+    targetMap.put(&apos;fhirResponse&apos;, json);&#xd;
+    targetMap.put(&apos;finalResponse&apos;, json);&#xd;
+}&#xd;
+/**&#xd;
+ Util function to generate json string wit hstatus and message&#xd;
+*/&#xd;
+function createJsonResponse(status, message) {&#xd;
+    return JSON.stringify({ status: status, message: message });&#xd;
+}</code>
+            </properties>
+          </codeTemplate>
+          <codeTemplate version="26.9.0">
+            <id>e99a2428-4fd5-4f08-847b-f95016d6efbc</id>
+            <name>xmlCache</name>
+            <revision>1</revision>
+            <lastModified>
+              <time>1797251928390</time>
+              <timezone>Asia/Kolkata</timezone>
+            </lastModified>
+            <contextSet>
+              <delegate class="sorted-set">
+                <contextType>GLOBAL_DEPLOY</contextType>
+                <contextType>GLOBAL_UNDEPLOY</contextType>
+                <contextType>GLOBAL_PREPROCESSOR</contextType>
+                <contextType>GLOBAL_POSTPROCESSOR</contextType>
+                <contextType>CHANNEL_DEPLOY</contextType>
+                <contextType>CHANNEL_UNDEPLOY</contextType>
+                <contextType>CHANNEL_PREPROCESSOR</contextType>
+                <contextType>CHANNEL_POSTPROCESSOR</contextType>
+                <contextType>CHANNEL_ATTACHMENT</contextType>
+                <contextType>CHANNEL_BATCH</contextType>
+                <contextType>SOURCE_RECEIVER</contextType>
+                <contextType>SOURCE_FILTER_TRANSFORMER</contextType>
+                <contextType>DESTINATION_FILTER_TRANSFORMER</contextType>
+                <contextType>DESTINATION_DISPATCHER</contextType>
+                <contextType>DESTINATION_RESPONSE_TRANSFORMER</contextType>
+              </delegate>
+            </contextSet>
+            <properties class="com.mirth.connect.model.codetemplates.BasicCodeTemplateProperties">
+              <type>FUNCTION</type>
+              <code>/**
+	Server-wide, thread-safe cache of COMPILED XML artefacts (XSD Schema, XSLT Templates),
+	loaded from Lookup Manager group &quot;SchemaFiles&quot;. Nothing is written to disk.
+
+	Only immutable, thread-safe objects are cached. Callers must create a new
+	Validator / Transformer per message from the cached object:
+	    getCompiledSchema(&apos;CDA.xsd&apos;).newValidator().validate(source);
+	    var transformer = getCompiledXslt(&apos;cda-phi-filter-epic&apos;).newTransformer();
+
+	Each artefact is compiled once per server (first caller compiles, concurrent callers
+	wait for that result). A failed compile is not cached, so the next call retries.
+	Schema files are fixed; if one is changed, restart the server or call clearXmlCache().
+*/
+var TECHBD_XML_CACHE_KEY = &apos;techbd.xmlCache&apos;;
+var TECHBD_XML_BASE_URI = &apos;file:///techbd-lookup/&apos;; // stable virtual systemId for include resolution; never read from disk
+
+/**
+	Returns the shared ConcurrentHashMap, creating it exactly once (lock on the globalMap singleton).
+*/
+function xmlCache() {
+    var cache = globalMap.get(TECHBD_XML_CACHE_KEY);
+    if (cache != null) return cache;
+    var init = new Packages.org.mozilla.javascript.Synchronizer(function () {
+        var c = globalMap.get(TECHBD_XML_CACHE_KEY);
+        if (c == null) {
+            c = new java.util.concurrent.ConcurrentHashMap();
+            globalMap.put(TECHBD_XML_CACHE_KEY, c);
+        }
+        return c;
+    }, globalMap);
+    return init();
+}
+
+/**
+	Reads a Lookup Manager &quot;SchemaFiles&quot; entry as a JS string, or null if missing/empty.
+*/
+function lookupSchemaFileText(key) {
+    var raw = LookupHelper.get(&quot;SchemaFiles&quot;, key);
+    if (raw == null) return null;
+    var text = (typeof raw === &quot;object&quot; &amp;&amp; raw.content) ? String(raw.content) : String(raw);
+    return text.trim().length &gt; 0 ? text : null;
+}
+
+function xmlRefBaseName(ref) {
+    return String(ref).replace(/^.*[\/\\]/, &apos;&apos;);
+}
+
+/**
+	Compiled XSD (javax.xml.validation.Schema). Includes/imports are resolved from Lookup by file name.
+	@param {String} rootXsdKey - Lookup key of the root schema, e.g. &quot;CDA.xsd&quot;
+*/
+function getCompiledSchema(rootXsdKey) {
+    var rootKey = xmlRefBaseName(rootXsdKey);
+    return xmlCache().computeIfAbsent(&apos;xsd:&apos; + rootKey, new java.util.function.Function({
+        apply: function () {
+            var rootText = lookupSchemaFileText(rootKey);
+            if (rootText == null) throw new Error(&quot;LookupManager: Missing XSD in SchemaFiles: &quot; + rootKey);
+
+            var ls = org.w3c.dom.bootstrap.DOMImplementationRegistry.newInstance().getDOMImplementation(&quot;LS&quot;);
+            var sf = javax.xml.validation.SchemaFactory.newInstance(javax.xml.XMLConstants.W3C_XML_SCHEMA_NS_URI);
+            sf.setResourceResolver(new org.w3c.dom.ls.LSResourceResolver({
+                resolveResource: function (type, namespaceURI, publicId, systemId, baseURI) {
+                    var name = xmlRefBaseName(systemId);
+                    var text = lookupSchemaFileText(name);
+                    if (text == null) throw new Error(&quot;LookupManager: Missing XSD in SchemaFiles: &quot; + name);
+                    var input = ls.createLSInput();
+                    input.setStringData(text);
+                    input.setSystemId(TECHBD_XML_BASE_URI + name);
+                    input.setPublicId(publicId);
+                    return input;
+                }
+            }));
+
+            var start = java.lang.System.currentTimeMillis();
+            var schema = sf.newSchema(new javax.xml.transform.stream.StreamSource(
+                new java.io.StringReader(rootText), TECHBD_XML_BASE_URI + rootKey));
+            logger.info(&quot;xmlCache: compiled XSD &quot; + rootKey + &quot; in &quot; + (java.lang.System.currentTimeMillis() - start) + &quot; ms&quot;);
+            return schema;
+        }
+    }));
+}
+
+/**
+	Compiled XSLT (javax.xml.transform.Templates). xsl:include/xsl:import are resolved from Lookup
+	by file name without &quot;.xslt&quot; (same convention as the CCD channel).
+	@param {String} lookupKey - exact Lookup key, e.g. &quot;cda-phi-filter-epic&quot; or &quot;hl7v2-fhir-bundle.xslt&quot;
+*/
+function getCompiledXslt(lookupKey) {
+    var key = String(lookupKey);
+    return xmlCache().computeIfAbsent(&apos;xslt:&apos; + key, new java.util.function.Function({
+        apply: function () {
+            var text = lookupSchemaFileText(key);
+            if (text == null) throw new Error(&quot;LookupManager: No XSLT found for key &quot; + key);
+
+            var tf = javax.xml.transform.TransformerFactory.newInstance();
+            tf.setURIResolver(new javax.xml.transform.URIResolver({
+                resolve: function (href, base) {
+                    var incKey = xmlRefBaseName(href).replace(/\.xslt$/, &apos;&apos;);
+                    var incText = lookupSchemaFileText(incKey);
+                    if (incText == null) throw new Error(&quot;LookupManager: No XSLT found for included key: &quot; + incKey);
+                    return new javax.xml.transform.stream.StreamSource(
+                        new java.io.StringReader(incText), TECHBD_XML_BASE_URI + incKey + &apos;.xslt&apos;);
+                }
+            }));
+
+            var start = java.lang.System.currentTimeMillis();
+            var templates = tf.newTemplates(new javax.xml.transform.stream.StreamSource(
+                new java.io.StringReader(text), TECHBD_XML_BASE_URI + xmlRefBaseName(key)));
+            logger.info(&quot;xmlCache: compiled XSLT &quot; + key + &quot; in &quot; + (java.lang.System.currentTimeMillis() - start) + &quot; ms&quot;);
+            return templates;
+        }
+    }));
+}
+
+/**
+	Drops all compiled artefacts (or one, e.g. &quot;xsd:CDA.xsd&quot; / &quot;xslt:hl7v2-fhir-bundle.xslt&quot;).
+	Only needed if a schema file is changed without a server restart.
+*/
+function clearXmlCache(cacheKey) {
+    if (cacheKey) xmlCache().remove(String(cacheKey));
+    else xmlCache().clear();
+}</code>
+            </properties>
+          </codeTemplate>
+        </codeTemplates>
+      </codeTemplateLibrary>
+      <codeTemplateLibrary version="26.9.0">
+        <id>d56d125c-b75a-4803-9038-3a65e9bfbbb5</id>
+        <name>UuidUtil</name>
+        <revision>1</revision>
+        <lastModified>
+          <time>1797251933472</time>
+          <timezone>Asia/Kolkata</timezone>
+        </lastModified>
+        <description></description>
+        <includeNewChannels>false</includeNewChannels>
+        <enabledChannelIds class="sorted-set">
+          <string>00340250-ce9b-4d83-a27b-a49a7cb1fa1f</string>
+          <string>046f2abb-6a52-417e-aed4-6e5b12e957cf</string>
+          <string>3ab2e65e-b5fd-448d-b879-e42bc1a00203</string>
+          <string>439731b6-d490-42cc-a4f8-a15c50ee2fe9</string>
+          <string>576131f3-aa5b-4453-929f-1e07d7534e82</string>
+          <string>57b5e566-b5cb-4185-9600-4de0bbf10b84</string>
+          <string>694e29f3-7820-4ce7-85ba-aa90ce8296c9</string>
+          <string>6b9625c8-f150-4229-b632-cb07e388adcd</string>
+          <string>76e531c1-d4fe-4108-a740-88365b7a47fc</string>
+          <string>7e15f9f1-7c03-419a-8dcd-2e6b56e90503</string>
+          <string>83a655f2-bad4-497a-bdfb-7dbe404a7e30</string>
+          <string>94d93cc7-9346-4ed6-81f0-767364a29138</string>
+          <string>a581aac5-930d-4a48-b2c3-d3b7e0aebb4f</string>
+          <string>a9d46eba-a9b6-436a-af7a-aaf3a9570c42</string>
+          <string>b5462351-f38a-4fe0-bd04-f0175f5aacf7</string>
+          <string>b93c86f6-8ddf-4d53-8696-4a09d93bfaa7</string>
+          <string>cac50f15-1204-495d-a15e-0f341c494171</string>
+          <string>f701ba21-58fd-4731-827f-7e2af70c0e52</string>
+          <string>fbdd7c10-ab02-4f4e-ae71-25084a4a0020</string>
+          <string>fcbe4ae0-effd-4980-af36-d923b23fe8c1</string>
+        </enabledChannelIds>
+        <disabledChannelIds class="sorted-set">
+          <string>0460bb4e-c120-48cb-bbfd-cca2e19fc90e</string>
+          <string>04ef5b0d-3120-4dd4-ba3f-fd7ec1ab1fdb</string>
+          <string>07df4a64-66aa-455c-9f47-5ae9bb0c4a7c</string>
+          <string>0de4f42b-5d9e-4802-b3ab-f8935d7c0d8a</string>
+          <string>172dd367-2b02-4d8a-b998-504605d7d164</string>
+          <string>1771e2fd-3b46-4e64-bbea-0fa03e85671f</string>
+          <string>1a724ef8-4fe2-4646-8dad-5af43ba85de4</string>
+          <string>1c406954-d304-4882-b05d-b513d699785b</string>
+          <string>1c62ac23-fc88-47fa-84aa-f44b2219750e</string>
+          <string>2240d25e-de1d-4c6f-904c-832e7f68a574</string>
+          <string>2440a65b-486b-4f03-8972-8bace78287d3</string>
+          <string>281247c5-fb87-4b56-9691-190174cc834f</string>
+          <string>287a166d-02e5-4266-b198-dab2740d7b02</string>
+          <string>28be0628-cfe1-4c16-8acc-4a53928c9c34</string>
+          <string>2c47f2b9-ebc9-4aa7-bd5f-0bf5f0d6ed39</string>
+          <string>34c181c7-0d84-4960-a2e7-df73d4c4a3cc</string>
+          <string>369df10a-9d27-4b18-a398-f06a2607ae1a</string>
+          <string>38c30482-47ef-41e0-b6f3-fa56e8bc76ae</string>
+          <string>3c5d0850-0841-4603-a1f8-0ee6e9ef8559</string>
+          <string>3d78e317-ccf7-45e2-8cbe-200cbfc5ba21</string>
+          <string>417892cd-09d4-47fe-b7c9-c7164db71938</string>
+          <string>43c53c2d-beb1-476b-b497-096fd565fe06</string>
+          <string>47283a5e-090c-41d7-8b5d-14994d64d395</string>
+          <string>48679919-904a-4913-a593-28f19da61615</string>
+          <string>631aa62d-39a7-4cd3-a7bc-a43d73d14853</string>
+          <string>67b29422-6e62-4506-b4db-d4974de82b8c</string>
+          <string>6cd5fbb1-b5f6-4a12-953f-e4af9a074a45</string>
+          <string>6ff46655-b4cc-479a-93b3-98a356f9d6b0</string>
+          <string>7940022b-7a39-470b-9936-bcf8b2f4982e</string>
+          <string>796d0ae4-5baa-40a3-bc76-ab9af2d025c5</string>
+          <string>814b471c-b5fa-4f30-861f-134c40762ef6</string>
+          <string>8231df95-a7fa-4367-bd07-a3f892d9cd51</string>
+          <string>89bb549e-d2fc-415f-a784-9f97ac3f1d05</string>
+          <string>8df9ab1a-4845-43cd-9884-81be53cfc87a</string>
+          <string>9f1272c2-47b8-4583-af54-145a88202c3b</string>
+          <string>a09455c6-4e95-4e8c-ba33-735980b6ef27</string>
+          <string>a3ece49e-f52f-40bb-927d-03cc71087ad7</string>
+          <string>a542e427-909f-4963-a374-3a214dcb8bd1</string>
+          <string>a68d74fd-c26b-4cd2-885b-b2ad890b8494</string>
+          <string>a8630d07-6ac1-46f8-8d95-01a70ac59206</string>
+          <string>aa14ae37-7b8e-48c0-8cf0-c0fe150ff9a1</string>
+          <string>aa52ca3d-503a-432e-a446-db5ba9a9aec6</string>
+          <string>ab20f626-8de4-4845-8080-0f2c6b80669a</string>
+          <string>b028255d-3d33-4562-b1a4-6b81c080013e</string>
+          <string>b24d4603-8f5a-4872-89d2-9b474d7ea6db</string>
+          <string>bafa98dd-04f2-48ef-babb-4a3bedbcb0ed</string>
+          <string>bb7b54f0-d213-4c09-b315-ad522cc1f2d5</string>
+          <string>bd2f2840-ea03-40fe-b780-64fde42849a9</string>
+          <string>be60d481-5755-4ad7-81ed-246e4af4d86a</string>
+          <string>c1ded0ae-82b0-4f5d-b6ed-85a43e716cb5</string>
+          <string>c53bfb5a-143a-4104-ab9c-ed67ed71521f</string>
+          <string>c5b49016-b136-484c-bc77-04e53122cbdc</string>
+          <string>c7b5084b-e9cd-43e1-9a55-1b1b70e88e62</string>
+          <string>cd812443-81f7-4523-8d16-1d7af162ca3c</string>
+          <string>d224a326-e089-4653-9f73-fb9b3642cad8</string>
+          <string>d65c4196-a138-448b-880d-52c63a575ceb</string>
+          <string>d77fcb36-3c97-45fe-b8ba-5fdc9bcf1df2</string>
+          <string>d85d0014-300a-46f9-81b7-ad6c6ef1516b</string>
+          <string>deb1f914-4662-4568-bf71-da5a7aecda44</string>
+          <string>e17a4c92-8f3d-4b6a-9c21-5d7f0a2b6e44</string>
+          <string>e216b33f-b7f0-4bac-ba23-7750fa5b2af0</string>
+          <string>e58f5bd0-fee5-4ecb-868f-9a4a7c0ef689</string>
+          <string>ecb5ad78-09f4-4206-81a1-7d9383871580</string>
+          <string>f2d185dd-96c3-4065-bbb9-5044afb7ba80</string>
+          <string>f56adef6-2213-46e0-88fa-851958abc801</string>
+          <string>f6e97e19-1a32-4b8b-b959-633c515defbc</string>
+        </disabledChannelIds>
+        <codeTemplates>
+          <codeTemplate version="26.9.0">
+            <id>5094a1a4-a8c6-4818-b26f-2a773e673ef3</id>
+            <name>Uuid Generator Instance</name>
+            <revision>1</revision>
+            <lastModified>
+              <time>1797251933481</time>
+              <timezone>Asia/Kolkata</timezone>
+            </lastModified>
+            <contextSet>
+              <delegate class="sorted-set">
+                <contextType>GLOBAL_DEPLOY</contextType>
+                <contextType>GLOBAL_UNDEPLOY</contextType>
+                <contextType>GLOBAL_PREPROCESSOR</contextType>
+                <contextType>GLOBAL_POSTPROCESSOR</contextType>
+                <contextType>CHANNEL_DEPLOY</contextType>
+                <contextType>CHANNEL_UNDEPLOY</contextType>
+                <contextType>CHANNEL_PREPROCESSOR</contextType>
+                <contextType>CHANNEL_POSTPROCESSOR</contextType>
+                <contextType>CHANNEL_ATTACHMENT</contextType>
+                <contextType>CHANNEL_BATCH</contextType>
+                <contextType>SOURCE_RECEIVER</contextType>
+                <contextType>SOURCE_FILTER_TRANSFORMER</contextType>
+                <contextType>DESTINATION_FILTER_TRANSFORMER</contextType>
+                <contextType>DESTINATION_DISPATCHER</contextType>
+                <contextType>DESTINATION_RESPONSE_TRANSFORMER</contextType>
+              </delegate>
+            </contextSet>
+            <properties class="com.mirth.connect.model.codetemplates.BasicCodeTemplateProperties">
+              <type>FUNCTION</type>
+              <code>function getUuidGenerator() {
+    var generator = globalMap.get(&apos;UUID_GENERATOR&apos;);
+
+    if (generator == null) {
+        var Generators = Packages.com.fasterxml.uuid.Generators;
+        generator = Generators.timeBasedEpochGenerator();
+
+        globalMap.put(&apos;UUID_GENERATOR&apos;, generator);
+        logger.info(&apos;UUID Generator initialized ONCE&apos;);
+    }
+
+    return generator;
+}
+
+function generateUuid() {
+    return getUuidGenerator().generate().toString();
+}</code>
+            </properties>
+          </codeTemplate>
+        </codeTemplates>
+      </codeTemplateLibrary>
+    </codeTemplateLibraries>
     <channelTags>
       <channelTag>
-        <id>10fc2edd-5332-4f28-96b2-4aa769e6b067</id>
-        <name>0_9_30</name>
+        <id>30d4af53-c4c7-4857-9380-7cd89e314144</id>
+        <name>0_9_31</name>
         <channelIds>
           <string>00340250-ce9b-4d83-a27b-a49a7cb1fa1f</string>
         </channelIds>
         <backgroundColor>
-          <red>128</red>
+          <red>255</red>
           <green>0</green>
           <blue>0</blue>
           <alpha>255</alpha>
