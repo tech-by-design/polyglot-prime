@@ -110,6 +110,69 @@ public class CsvOrchestrationEngine {
         return new OrchestrationSessionBuilder();
     }
 
+    public record ReplayValidationResult(
+            Map<String, Object> operationOutcome,
+            boolean valid) {
+    }
+
+    public ReplayValidationResult validateCsvForReplay(
+            String zipInteractionId,
+            String groupInteractionId,
+            String tenantName,
+            String zipFileName,
+            String originalUri,
+            long zipFileSize,
+            List<FileDetail> fileDetails) throws Exception {
+
+        Map<String, Object> requestParameters = new HashMap<>();
+
+        requestParameters.put(
+                org.techbd.csv.config.Constants.REQUEST_URI,
+                originalUri);
+
+        OrchestrationSession replaySession = new OrchestrationSession(
+                UUID.randomUUID().toString(),
+                tenantName,
+                Device.INSTANCE,
+                null,
+                zipInteractionId,
+                requestParameters,
+                false,
+                CsvProcessingMetrics.builder());
+
+        Path workingDirectory = Paths.get(
+                fileDetails.get(0).filePath()).getParent();
+
+        replaySession.copyFilesToProcessedDir(
+                workingDirectory.toString());
+
+        replaySession.createOutputFileInProcessedDir(
+                workingDirectory.toString());
+
+        Instant initiatedAt = Instant.now();
+
+        String validationResults = replaySession.validateCsvUsingPython(
+                fileDetails,
+                zipInteractionId);
+
+        Instant completedAt = Instant.now();
+
+        Map<String, Object> operationOutcome = replaySession.createOperationOutcome(
+                zipInteractionId,
+                groupInteractionId,
+                validationResults,
+                fileDetails,
+                requestParameters,
+                zipFileSize,
+                initiatedAt,
+                completedAt,
+                zipFileName);
+
+        return new ReplayValidationResult(
+                operationOutcome,
+                OrchestrationSession.extractValidValue(
+                        operationOutcome));
+    }
     /**
      * Builder class for creating instances of {@link OrchestrationSession}.
      */

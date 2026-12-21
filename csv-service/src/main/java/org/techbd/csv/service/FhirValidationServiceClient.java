@@ -106,17 +106,34 @@ public class FhirValidationServiceClient {
      * Determines the base URL to use: header value if present, otherwise default
      * from environment
      */
-    private String resolveBaseUrl(ValidationRequest request) {
-        LOG.info("techbdBlBaseUrl in ValidationRequest: {}", request.techbdBlBaseUrl);
+    String resolveBaseUrl(ValidationRequest request) {
+
+        if (isReplayRequest(request)) {
+            return defaultBaseUrl;
+        }
+        LOG.info("techbdBlBaseUrl in ValidationRequest: {}",request.techbdBlBaseUrl);
         String headerBaseUrl = request.techbdBlBaseUrl;
         if (headerBaseUrl != null && !headerBaseUrl.trim().isEmpty()) {
             LOG.info("Using TECHBD_BL_BASEURL from header: {}", headerBaseUrl);
-            // Header came from Mirth → use it
             return headerBaseUrl.trim();
         }
-        LOG.info(" Falling back to default: {}", defaultBaseUrl);
-        // Header not present → use Docker env TECHBD_BL_BASEURL
+        LOG.info("Falling back to default: {}", defaultBaseUrl);
         return defaultBaseUrl;
+    }
+
+    private static boolean isReplayRequest(ValidationRequest request) {
+
+        if (request.requestUri == null) {
+            return false;
+        }
+        String uri = request.requestUri.trim();
+        return "/replay/csv".equals(uri)
+                || "/replay/csv/".equals(uri);
+    }
+    String resolveEndpointPath(ValidationRequest request) {
+        return isReplayRequest(request)
+                ? "/replay/fhir"
+                : "/Bundle/";
     }
 
     /**
@@ -201,11 +218,12 @@ public class FhirValidationServiceClient {
         validateRequest(request);
         
         String baseUrl = resolveBaseUrl(request);
+        String endpointPath = resolveEndpointPath(request);
         WebClient webClient = createConfiguredWebClient(baseUrl);
 
         try {
             String response = webClient.post()
-                .uri("/Bundle/")
+                .uri(endpointPath)
                 .contentType(MediaType.APPLICATION_JSON)
                 .headers(headers -> addHeaders(headers, request))
                 .body(BodyInserters.fromValue(request.bundle))
@@ -247,6 +265,88 @@ public class FhirValidationServiceClient {
         }
     }
 
+    /** Submits a CSV-origin FHIR replay without a request payload. */
+    public String replayFhir(String startDate, String endDate, String tenantName,
+            String interactionId, String replayId) {
+        if (java.util.stream.Stream.of(startDate, endDate, tenantName, interactionId, replayId)
+                .anyMatch(value -> value == null || value.isBlank())) {
+            throw new IllegalArgumentException("FHIR replay headers cannot be null or empty");
+        }
+
+        LOG.info("""
+                FHIR Replay Request:
+                  HTTP Method: POST
+                  Base URL: {}
+                  Endpoint: /replay/fhir
+                  X-TechBD-StartDate: {}
+                  X-TechBD-EndDate: {}
+                  X-TechBD-Tenant-ID: {}
+                  X-TechBD-Source-Type: CSV
+                  X-TechBD-Interaction-ID: {}
+                  X-TechBD-Replay-ID: {}
+                  Request Body: None
+                """,
+                defaultBaseUrl,
+                startDate,
+                endDate,
+                tenantName,
+                interactionId,
+                replayId);
+
+        try {
+            var response = createConfiguredWebClient(defaultBaseUrl).post()
+                    .uri("/replay/fhir")
+                    .headers(headers -> {
+                        headers.set("X-TechBD-StartDate", startDate);
+                        headers.set("X-TechBD-EndDate", endDate);
+                        headers.set("X-TechBD-Tenant-ID", tenantName);
+                        headers.set("X-TechBD-Source-Type", "CSV");
+                        headers.set("X-TechBD-Interaction-ID", interactionId);
+                        headers.set("X-TechBD-Replay-ID", replayId);
+                    })
+                    .exchangeToMono(clientResponse -> clientResponse.toEntity(String.class))
+                    .timeout(Duration.ofSeconds(blockTimeout))
+                    .block(Duration.ofSeconds(blockTimeout + 30));
+
+            if (response == null) {
+                throw new FhirValidationException(
+                        "FHIR replay submission returned no response", interactionId);
+            }
+
+            LOG.info("""
+                    FHIR Replay Response:
+                      Replay ID: {}
+                      Interaction ID: {}
+                      HTTP Status: {}
+                      Content-Type: {}
+                      Response Body: {}
+                    """,
+                    replayId,
+                    interactionId,
+                    response.getStatusCode(),
+                    response.getHeaders().getContentType(),
+                    response.getBody());
+
+            if (!response.getStatusCode().is2xxSuccessful()) {
+                throw new FhirValidationException(
+                        "FHIR replay submission returned status: "
+                                + response.getStatusCode(),
+                        interactionId);
+            }
+
+            LOG.info("FHIR replay HTTP acknowledgement - replayId: {}, interactionId: {}, status: {}",
+                    replayId, interactionId, response.getStatusCode());
+
+            return response.getBody();
+
+        } catch (FhirValidationException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new FhirValidationException("FHIR replay submission failed or unconfirmed",
+                    interactionId, e);
+        }
+    }
+
     private void validateRequest(ValidationRequest request) {
         if (request.bundle == null || request.bundle.trim().isEmpty()) {
             throw new IllegalArgumentException("Bundle payload cannot be null or empty");
@@ -266,6 +366,11 @@ public class FhirValidationServiceClient {
         // Required headers
         headers.add("X-TechBD-Tenant-ID", request.tenantId);
         headers.add("X-TechBD-Interaction-ID", request.interactionId);
+
+        if (isReplayRequest(request)) {
+            addOptionalHeader(headers, "X-TechBD-StartDate", request.replayStartDate);
+            addOptionalHeader(headers, "X-TechBD-EndDate", request.replayEndDate);
+        }
 
         // Optional headers - only add if not null/empty
         addOptionalHeader(headers, "X-TechBD-Group-Interaction-ID", request.groupInteractionId);
@@ -348,6 +453,8 @@ public class FhirValidationServiceClient {
         private final String shinNyIgVersion;
         private final String validationSeverityLevel;
         private final String techbdBlBaseUrl;
+        private final String replayStartDate;
+        private final String replayEndDate;
 
         private ValidationRequest(Builder builder) {
             this.bundle = builder.bundle;
@@ -372,6 +479,8 @@ public class FhirValidationServiceClient {
             this.shinNyIgVersion = builder.shinNyIgVersion;
             this.validationSeverityLevel = builder.validationSeverityLevel;
             this.techbdBlBaseUrl = builder.techbdBlBaseUrl;
+            this.replayStartDate = builder.replayStartDate;
+            this.replayEndDate = builder.replayEndDate;
         }
 
         public static Builder builder() {
@@ -401,6 +510,18 @@ public class FhirValidationServiceClient {
             private String shinNyIgVersion;
             private String validationSeverityLevel;
             private String techbdBlBaseUrl;
+            private String replayStartDate;
+            private String replayEndDate;
+
+            public Builder replayStartDate(String replayStartDate) {
+                this.replayStartDate = replayStartDate;
+                return this;
+            }
+
+            public Builder replayEndDate(String replayEndDate) {
+                this.replayEndDate = replayEndDate;
+                return this;
+            }
 
             public Builder bundle(String bundle) {
                 this.bundle = bundle;

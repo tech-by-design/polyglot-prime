@@ -14,6 +14,10 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import org.techbd.csv.model.CsvProcessingMetrics.CsvProcessingMetricsBuilder;
 import org.jooq.DSLContext;
+import org.jooq.Field;
+import org.jooq.JSONB;
+import org.jooq.impl.DSL;
+import org.jooq.impl.SQLDataType;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.stereotype.Service;
@@ -44,6 +48,7 @@ import org.techbd.csv.util.CsvConversionUtil;
 import org.techbd.udi.auto.jooq.ingress.routines.RegisterInteractionCsvRequest;
 import org.techbd.udi.auto.jooq.ingress.routines.SatInteractionCsvRequestUpserted;
 import org.apache.commons.lang3.StringUtils;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
@@ -224,6 +229,32 @@ public class CsvService {
                         durationMs
                 );
         }
+    }
+
+    public JsonNode getBundlesWithMissingNatures(final String startDate, final String endDate,
+            final String tenantId, final String interactionId) throws JsonProcessingException {
+        LOG.info("CsvService getBundlesWithMissingNatures BEGIN startDate: {} endDate: {} tenantId: {} interactionId: {}",
+                startDate, endDate, tenantId, interactionId);
+        final Field<JSONB> function = DSL.field(
+                "techbd_udi_ingress.replay_get_bundles_with_missing_natures(?::text, ?::timestamptz, ?::timestamptz, ?::text, ?::text, ?::text)",
+                SQLDataType.JSONB,
+                DSL.val("CSV", SQLDataType.VARCHAR),
+                DSL.val(startDate, SQLDataType.VARCHAR),
+                DSL.val(endDate, SQLDataType.VARCHAR),
+                DSL.val(tenantId, SQLDataType.VARCHAR),
+                DSL.val(null, SQLDataType.VARCHAR),
+                DSL.val(interactionId, SQLDataType.VARCHAR));
+        final JSONB jsonb = primaryDslContext.select(function.as("result")).fetchOne(0, JSONB.class);
+
+        JsonNode result = jsonb == null ? null : Configuration.objectMapper.readTree(jsonb.data());
+        if (result == null || result.isNull()) {
+            final ObjectNode empty = Configuration.objectMapper.createObjectNode();
+            empty.put("bundle_count", 0);
+            empty.putArray("bundles");
+            result = empty;
+        }
+        LOG.info("CsvService getBundlesWithMissingNatures END bundle_count: {}", result.path("bundle_count").asInt());
+        return result;
     }
 
     @Transactional
