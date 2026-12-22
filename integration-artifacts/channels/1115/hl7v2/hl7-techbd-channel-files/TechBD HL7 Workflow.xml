@@ -2,8 +2,8 @@
   <id>b93c86f6-8ddf-4d53-8696-4a09d93bfaa7</id>
   <nextMetaDataId>5</nextMetaDataId>
   <name>TechBD HL7 Workflow</name>
-  <description>Version: 0.1.58
-Implemented replay of HL7V2 files to insert the missing natures. Fixed issue with responseMap in the deploy.</description>
+  <description>Version: 0.1.59
+Implemented replay of HL7V2 files to insert the missing natures. Fixed issue with responseMap and channelMap in the deploy.</description>
   <revision>104</revision>
   <sourceConnector version="26.9.0">
     <metaDataId>0</metaDataId>
@@ -3115,6 +3115,47 @@ try {
     throw e;
 }
 ////////////////////////////////////////////////////
+
+/********************************************
+    FETCH FHIR BUNDLE SUBMISSION API URL (Plain text)
+********************************************/
+try {
+    var fhirApiUrl = LookupHelper.get(&quot;Config&quot;, &quot;MC_FHIR_BUNDLE_SUBMISSION_API_URL&quot;);
+
+    fhirApiUrl = fhirApiUrl.trim(); 
+    if (!fhirApiUrl || fhirApiUrl.trim() === &quot;&quot;) {
+        throw &quot;Lookup Manager configuration for FHIR API URL returned an empty value.&quot;;
+    }
+
+    //channelMap.put(&quot;FHIR_API_URL&quot;, fhirApiUrl);
+    channelMap.put(&quot;fhirBundleSubmissionApiUrl&quot;, fhirApiUrl);
+
+} catch (e) {
+    logger.error(&quot;❌ Error fetching FHIR API URL: &quot; + e);
+    setErrorResponse(500, &quot;Failed to load FHIR API URL&quot;);
+    throw e;
+}
+
+/********************************************
+    FETCH FHIR REPLAY API URL (Plain text)
+********************************************/
+try {
+    var fhirReplayApiUrl = LookupHelper.get(&quot;Config&quot;, &quot;MC_FHIR_REPLAY_API_URL&quot;);
+
+    fhirReplayApiUrl = fhirReplayApiUrl.trim(); 
+    if (!fhirReplayApiUrl || fhirReplayApiUrl.trim() === &quot;&quot;) {
+        throw &quot;Lookup Manager configuration for FHIR Replay API URL returned an empty value.&quot;;
+    }
+
+    //channelMap.put(&quot;FHIR_REPLAY_API_URL&quot;, fhirReplayApiUrl);
+    channelMap.put(&quot;fhirReplayApiUrl&quot;, fhirReplayApiUrl);
+
+} catch (e) {
+    logger.error(&quot;❌ Error fetching FHIR Replay API URL: &quot; + e);
+    setErrorResponse(500, &quot;Failed to load FHIR Replay API URL&quot;);
+    throw e;
+}
+
 return message;</preprocessingScript>
   <postprocessingScript>// This script executes once after a message has been processed
 // Responses returned from here will be stored as &quot;Postprocessor&quot; in the response map
@@ -3297,46 +3338,6 @@ try {
 } catch (e) {
     logger.error(&quot;❌ HL7 JDBC initialization failed during channel deploy: &quot; + e);
     throw e; // Fail channel deployment
-}
-
-/********************************************
-    3️⃣ FETCH FHIR BUNDLE SUBMISSION API URL (Plain text)
-********************************************/
-try {
-    var fhirApiUrl = LookupHelper.get(&quot;Config&quot;, &quot;MC_FHIR_BUNDLE_SUBMISSION_API_URL&quot;);
-
-    fhirApiUrl = fhirApiUrl.trim(); 
-    if (!fhirApiUrl || fhirApiUrl.trim() === &quot;&quot;) {
-        throw &quot;Lookup Manager configuration for FHIR API URL returned an empty value.&quot;;
-    }
-
-    //channelMap.put(&quot;FHIR_API_URL&quot;, fhirApiUrl);
-    channelMap.put(&quot;fhirBundleSubmissionApiUrl&quot;, fhirApiUrl);
-
-} catch (e) {
-    logger.error(&quot;❌ Error fetching FHIR API URL: &quot; + e);
-    setErrorResponse(500, &quot;Failed to load FHIR API URL&quot;);
-    throw e;
-}
-
-/********************************************
-    3️⃣ FETCH FHIR REPLAY API URL (Plain text)
-********************************************/
-try {
-    var fhirReplayApiUrl = LookupHelper.get(&quot;Config&quot;, &quot;MC_FHIR_REPLAY_API_URL&quot;);
-
-    fhirReplayApiUrl = fhirReplayApiUrl.trim(); 
-    if (!fhirReplayApiUrl || fhirReplayApiUrl.trim() === &quot;&quot;) {
-        throw &quot;Lookup Manager configuration for FHIR Replay API URL returned an empty value.&quot;;
-    }
-
-    //channelMap.put(&quot;FHIR_REPLAY_API_URL&quot;, fhirReplayApiUrl);
-    channelMap.put(&quot;fhirReplayApiUrl&quot;, fhirReplayApiUrl);
-
-} catch (e) {
-    logger.error(&quot;❌ Error fetching FHIR Replay API URL: &quot; + e);
-    //setErrorResponse(500, &quot;Failed to load FHIR Replay API URL&quot;);
-    throw e;
 }
 
 /////////////
@@ -3539,7 +3540,7 @@ return;</undeployScript>
     <metadata>
       <enabled>true</enabled>
       <lastModified>
-        <time>1797861846117</time>
+        <time>1797921877749</time>
         <timezone>Asia/Calcutta</timezone>
       </lastModified>
       <pruningSettings>
@@ -3551,8 +3552,8 @@ return;</undeployScript>
     </metadata>
     <channelTags>
       <channelTag>
-        <id>e44b9064-4d65-4c17-9129-bb15fa47b38a</id>
-        <name>0_1_58</name>
+        <id>33caa6a2-7acf-4cf6-b27b-ecdcab69ddde</id>
+        <name>0_1_59</name>
         <channelIds>
           <string>b93c86f6-8ddf-4d53-8696-4a09d93bfaa7</string>
         </channelIds>

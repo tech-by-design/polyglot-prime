@@ -473,7 +473,7 @@ function replay_updateDataLakeSubmissionResponse(interaction_id, payload, status
 
         var resultJson = null;
         if (rs.next()) {
-            logger.info(&quot;rs.result : &quot; + rs.getString(&quot;result&quot;));
+            //logger.info(&quot;rs.result : &quot; + rs.getString(&quot;result&quot;));
             resultJson = rs.getString(&quot;result&quot;);
         }
         return resultJson;
