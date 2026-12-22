@@ -158,6 +158,28 @@ class CsvReplayControllerTest {
     }
 
     @Test
+    void replayCsvWithFlatfileRouteAndTrailingSlash() throws Exception {
+
+        when(csvReplayService.executeReplay(
+                START_DATE,
+                END_DATE,
+                null,
+                null))
+                .thenReturn(replayResponse());
+
+        mockMvc.perform(get("/replay/flatfile/csv/")
+                .header("X-TechBD-StartDate", START_DATE)
+                .header("X-TechBD-EndDate", END_DATE))
+                .andExpect(status().isOk());
+
+        verify(csvReplayService).executeReplay(
+                START_DATE,
+                END_DATE,
+                null,
+                null);
+    }
+
+    @Test
     void replayCsvWithBlankOptionalHeaders() throws Exception {
 
         when(csvReplayService.executeReplay(
