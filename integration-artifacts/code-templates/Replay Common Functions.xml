@@ -2,7 +2,7 @@
   <id>b5807b38-be1b-4a0b-8aaf-6abe12b5c30b</id>
   <name>Replay Common Functions</name>
   <revision>17</revision>
-  <description>version: 0.1.0</description>
+  <description>version: 0.1.1</description>
   <includeNewChannels>false</includeNewChannels>
   <enabledChannelIds class="sorted-set">
     <string>3ab2e65e-b5fd-448d-b879-e42bc1a00203</string>
@@ -596,22 +596,20 @@ function sendToDataLake(payload, tenantId) {
     var StringEntity = Packages.org.apache.http.entity.StringEntity;
     var EntityUtils = Packages.org.apache.http.util.EntityUtils;
     
-    var datalakeApiUrl =
-        channelMap.get(&quot;DATALAKE_API_URL&quot;);
-
+    var datalakeApiUrl = globalChannelMap.get(&quot;DATALAKE_API_URL&quot;);
     if (!datalakeApiUrl) {
-
-        datalakeApiUrl =
-            globalMap.get(&quot;datalakeApiUrl&quot;);
+        datalakeApiUrl = channelMap.get(&quot;datalakeApiUrl&quot;);
+    }
+    if (!datalakeApiUrl) {
+        datalakeApiUrl = globalMap.get(&quot;datalakeApiUrl&quot;);
     }
 
-    var apiKey =
-        channelMap.get(&quot;DATA_LAKE_API_KEY&quot;);
-
+    var apiKey = globalChannelMap.get(&quot;DATA_LAKE_API_KEY&quot;);
     if (!apiKey) {
-
-        apiKey =
-            globalMap.get(&quot;DATA_LAKE_API_KEY&quot;);
+        apiKey = channelMap.get(&quot;DATA_LAKE_API_KEY&quot;);
+    }
+    if (!apiKey) {
+        apiKey = globalMap.get(&quot;DATA_LAKE_API_KEY&quot;);
     }
 
     if (!datalakeApiUrl) {
@@ -630,47 +628,29 @@ function sendToDataLake(payload, tenantId) {
     // PROCESSING AGENT
     // =====================================================
 
-    var processingAgent =
-        resolveProcessingAgent(tenantId);
+    var processingAgent = resolveProcessingAgent(tenantId);
 
     var finalUrl =
         datalakeApiUrl
         + &quot;?processingAgent=&quot;
         + processingAgent;
 
-    logger.info(
-        &quot;Calling DataLake URL: &quot;
-        + finalUrl
-    );
+    logger.info(&quot;Calling DataLake URL: &quot; + finalUrl);
 
     // =====================================================
     // HTTP CLIENT
     // =====================================================
 
-    var client =
-        new DefaultHttpClient();
-
-    var post =
-        new HttpPost(finalUrl);
+    var client = new DefaultHttpClient();
+    var post = new HttpPost(finalUrl);
 
     // =====================================================
     // HEADERS
     // =====================================================
 
-    post.setHeader(
-        &quot;X-TechBD-Tenant-ID&quot;,
-        tenantId
-    );
-
-    post.setHeader(
-        &quot;Content-Type&quot;,
-        &quot;application/fhir+json&quot;
-    );
-
-    post.setHeader(
-        &quot;x-api-key&quot;,
-        apiKey
-    );
+    post.setHeader(&quot;X-TechBD-Tenant-ID&quot;, tenantId);
+    post.setHeader(&quot;Content-Type&quot;, &quot;application/fhir+json&quot;);
+    post.setHeader(&quot;x-api-key&quot;, apiKey);
 
     // =====================================================
     // PAYLOAD
@@ -688,23 +668,15 @@ function sendToDataLake(payload, tenantId) {
     var statusText = &quot;&quot;;
 
     try {
+        var response = client.execute(post);
+        var statusLine = response.getStatusLine();
 
-        var response =
-            client.execute(post);
-
-        var statusLine =
-            response.getStatusLine();
-
-        statusCode =
-            statusLine.getStatusCode();
-
-        statusText =
-            statusLine.getReasonPhrase();
+        statusCode = statusLine.getStatusCode();
+        statusText = statusLine.getReasonPhrase();
 
         if (
             response.getEntity() != null
         ) {
-
             responseBody =
                 EntityUtils.toString(
                     response.getEntity(),
@@ -713,28 +685,18 @@ function sendToDataLake(payload, tenantId) {
         }
 
     } catch (e) {
-
-        logger.error(
-            &quot;DataLake Call Failed: &quot;
-            + e
-        );
+        logger.error(&quot;DataLake Call Failed: &quot; + e);
 
         var errMsg = &quot;&quot;;
 
         if (e.javaException) {
-
-            errMsg =
-                e.javaException.getMessage();
+            errMsg = e.javaException.getMessage();
 
         } else if (e.message) {
-
-            errMsg =
-                e.message;
+            errMsg = e.message;
 
         } else {
-
-            errMsg =
-                String(e);
+            errMsg = String(e);
         }
 
         if (
@@ -742,15 +704,12 @@ function sendToDataLake(payload, tenantId) {
             &amp;&amp; e.javaException instanceof
             java.net.UnknownHostException
         ) {
-
             var host =
                 String(datalakeApiUrl)
                 .replace(/^https?:\/\//, &apos;&apos;)
                 .split(&quot;/&quot;)[0];
 
-            errMsg =
-                &quot;Failed to resolve &apos;&quot;
-                + host + &quot;&apos;&quot;;
+            errMsg = &quot;Failed to resolve &apos;&quot; + host + &quot;&apos;&quot;;
         }
 
         throw errMsg;

@@ -3,9 +3,9 @@
     {
       "type": "FHIR",
       "channel": "FhirBundleSubmission.xml",
-      "version": "0.8.51",
+      "version": "0.8.52",
       "editedby": "cibijacob",
-      "date": "2026-12-18"
+      "date": "2026-12-22"
     },
     {
       "type": "FHIR",
@@ -115,9 +115,9 @@
     {
       "type": "CCDA",
       "channel": "TechBD CCD Workflow.xml",
-      "version": "0.5.49",
+      "version": "0.5.50",
       "editedby": "cibijacob",
-      "date": "2026-12-18"
+      "date": "2026-12-22"
     },
     {
       "type": "Router",
