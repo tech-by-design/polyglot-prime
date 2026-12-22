@@ -176,7 +176,10 @@ log.info("TECHBD_BL_BASEURL in requestDetailsMap before putAll: {}",
   * Retrieves bundles with missing natures and executes CSV replay
   * using the original hub, group and ZIP interaction IDs.
   */
-  @GetMapping(value = { "/replay/csv", "/replay/csv/" }, produces = MediaType.APPLICATION_JSON_VALUE)
+  @GetMapping(value = {
+      "/replay/csv", "/replay/csv/",
+      "/replay/flatfile/csv", "/replay/flatfile/csv/"
+  }, produces = MediaType.APPLICATION_JSON_VALUE)
   @ResponseBody
   public ResponseEntity<JsonNode> replayCsv(
 
