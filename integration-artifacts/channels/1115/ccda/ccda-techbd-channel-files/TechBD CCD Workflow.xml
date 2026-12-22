@@ -2,9 +2,10 @@
   <id>a581aac5-930d-4a48-b2c3-d3b7e0aebb4f</id>
   <nextMetaDataId>12</nextMetaDataId>
   <name>TechBD CCD Workflow</name>
-  <description>Version 0.5.49
-Implemented replay of CCDA files to insert the missing natures.</description>
-  <revision>96</revision>
+  <description>Version 0.5.50
+Implemented replay of CCDA files to insert the missing natures.
+Added the filter for interacion id to replay.</description>
+  <revision>100</revision>
   <sourceConnector version="26.9.0">
     <metaDataId>0</metaDataId>
     <name>sourceConnector</name>
@@ -598,6 +599,10 @@ function failAndExit(errorMsg, code, severity, interactionId, tenantId, requeste
 }
 
 function applyPhiFilter(xmlString) {
+    if (xmlString == null || String(xmlString).trim() === &quot;&quot;) {
+        throw new Error(&quot;PHI Filter: Input XML is null or empty.&quot;);
+    }
+
     var xsltPath = channelMap.get(&apos;cdaPhiFilter&apos;);
     
     // ← ADDED: Extract filename from path
@@ -711,7 +716,18 @@ function applyPhiFilter(xmlString) {
 }*/
 
 function validateAgainstXsd(xmlString) {
+    if (xmlString == null || String(xmlString).trim() === &quot;&quot;) {
+        throw new Error(
+            &quot;XSD Validation Error: Input XML is null or empty.&quot;
+        );
+    }
     var xsdFilePath = channelMap.get(&apos;xsdFilePath&apos;);
+    if (xsdFilePath == null || String(xsdFilePath).trim() === &quot;&quot;) {
+        throw new Error(
+            &quot;XSD Validation Error: XSD file path is missing.&quot;
+        );
+    }
+
     var xsdFileName = xsdFilePath.substring(xsdFilePath.lastIndexOf(&apos;/&apos;) + 1);
 
     // XSD (and every included/imported XSD, resolved in memory from Lookup Manager &amp;quot;SchemaFiles&amp;quot;)
@@ -860,7 +876,7 @@ if (replayPath == &quot;/replay/ccda&quot; || replayPath == &quot;/replay/ccda/&
     channelMap.put(&apos;startDate&apos;, String(replayStart).trim());
     channelMap.put(&apos;endDate&apos;,   String(replayEnd).trim());
     channelMap.put(&apos;userAgent&apos;, String($(&apos;headers&apos;).getHeader(&apos;User-Agent&apos;) || &quot;&quot;));
-    //channelMap.put(&apos;interactionId&apos;, String($(&apos;headers&apos;).getHeader(&apos;X-TechBD-Interaction-ID&apos;) || &quot;&quot;));
+    channelMap.put(&apos;interactionId&apos;, String($(&apos;headers&apos;).getHeader(&apos;X-TechBD-Interaction-ID&apos;) || &quot;&quot;));
     channelMap.put(&apos;uri&apos;,         sourceMap.get(&apos;uri&apos;));
     channelMap.put(&apos;contextPath&apos;, sourceMap.get(&apos;contextPath&apos;));
 
@@ -4309,7 +4325,7 @@ return;</undeployScript>
     <metadata>
       <enabled>true</enabled>
       <lastModified>
-        <time>1797595410245</time>
+        <time>1797933166278</time>
         <timezone>Asia/Calcutta</timezone>
       </lastModified>
       <pruningSettings>
@@ -4321,8 +4337,8 @@ return;</undeployScript>
     </metadata>
     <channelTags>
       <channelTag>
-        <id>0eb0adb2-53e6-4d1c-ae9d-f51b7bae6d7a</id>
-        <name>0_5_49</name>
+        <id>6d9222d6-1fa7-4a72-a65a-00dc57452b8f</id>
+        <name>0_5_50</name>
         <channelIds>
           <string>7cddd0b5-983c-4ba5-a062-473a81f70de9</string>
         </channelIds>

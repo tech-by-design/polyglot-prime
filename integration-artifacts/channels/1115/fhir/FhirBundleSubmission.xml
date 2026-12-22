@@ -2,9 +2,10 @@
   <id>3ab2e65e-b5fd-448d-b879-e42bc1a00203</id>
   <nextMetaDataId>5</nextMetaDataId>
   <name>FhirBundleSubmission</name>
-  <description>Version 0.8.51
-Implemented replay of FHIR Bundles to insert the missing natures.</description>
-  <revision>93</revision>
+  <description>Version 0.8.52
+Implemented replay of FHIR Bundles to insert the missing natures.
+Added the filter for interacion id to replay.</description>
+  <revision>97</revision>
   <sourceConnector version="26.9.0">
     <metaDataId>0</metaDataId>
     <name>sourceConnector</name>
@@ -290,9 +291,11 @@ if (isReplay) {
     var startDate = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-StartDate&apos;);
     var endDate = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-EndDate&apos;);
     var tenantId = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Tenant-ID&apos;);
+    var interactionId = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Interaction-ID&apos;);  
 
     var replayHeader = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Replay-ID&apos;);
     channelMap.put(&apos;replayID&apos;, replayHeader == null ? &quot;&quot; : String(replayHeader).trim());
+    channelMap.put(&apos;interactionId&apos;, interactionId == null ? &quot;&quot; : String(interactionId).trim());
 
     // =====================================================
     // Required Header Validation
@@ -2118,8 +2121,10 @@ if (contextPath == &quot;/replay/fhir&quot; || contextPath == &quot;/replay/fhir
     var tenantId = channelMap.get(&quot;tenantId&quot;);
     var source = channelMap.get(&quot;source&quot;);
     var filter_source_type = channelMap.get(&quot;filter_source_type&quot;); /*To get the fhir bundles (with any missing nature) generated from filter_source_type (CCDA/HL7V2/CSV/FHIR) files only*/
-    
-    var result = replay_getBundlesWithMissingNatures(source, startDate, endDate, tenantId, filter_source_type);
+    var headerInteractionID = channelMap.get(&quot;interactionId&quot;); 
+    var interactionIDFilter = (headerInteractionID == null || String(headerInteractionID).trim() === &quot;&quot;) ? null : String(headerInteractionID).trim();
+
+    var result = replay_getBundlesWithMissingNatures(source, startDate, endDate, tenantId, filter_source_type, interactionIDFilter);
     var bundleList = (result != null &amp;&amp; result.bundles != null) ? result.bundles : [];
     var bundleCount = bundleList.length;
 
@@ -3199,7 +3204,7 @@ return;</undeployScript>
     <metadata>
       <enabled>true</enabled>
       <lastModified>
-        <time>1797512256212</time>
+        <time>1797933225471</time>
         <timezone>Asia/Calcutta</timezone>
       </lastModified>
       <pruningSettings>
@@ -3211,8 +3216,8 @@ return;</undeployScript>
     </metadata>
     <channelTags>
       <channelTag>
-        <id>e7235030-57a7-4906-a0ff-4a2b80e560c4</id>
-        <name>0_8_51</name>
+        <id>dfb06e6b-6506-49a3-b901-a6abbc35805c</id>
+        <name>0_8_52</name>
         <channelIds>
           <string>3ab2e65e-b5fd-448d-b879-e42bc1a00203</string>
           <string>f701ba21-58fd-4731-827f-7e2af70c0e52</string>
