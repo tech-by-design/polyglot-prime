@@ -45,6 +45,7 @@ import org.techbd.exceptions.JsonValidationException;
 import org.techbd.service.fhir.validation.FhirBundleValidator;
 import org.techbd.service.fhir.validation.PostPopulateSupport;
 import org.techbd.service.fhir.validation.PrePopulateSupport;
+import org.techbd.service.fhir.validation.RaceEthnicityValidationSupport;
 import org.techbd.util.AppLogger;
 import org.techbd.util.JsonText.JsonTextSerializer;
 import org.techbd.util.TemplateLogger;
@@ -54,7 +55,6 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
-
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.Scheduler;
@@ -320,7 +320,7 @@ public class OrchestrationEngine {
             this.engineConstructedAt = Instant.now();
             this.observability = new Observability(HapiValidationEngine.class.getName(),
                     "HAPI version %s (FHIR version %s)"
-                            .formatted("8.2.2", fhirContext.getVersion().getVersion().getFhirVersionString()),
+                            .formatted("8.10.1", fhirContext.getVersion().getVersion().getFhirVersionString()),
                     engineInitAt, engineConstructedAt);
             this.igPackages = builder.igPackages;
             this.tracer = builder.tracer;
@@ -380,7 +380,7 @@ public class OrchestrationEngine {
             return FhirBundleValidator.builder()
                     .fhirContext(FhirContext.forR4())
                     .fhirValidator(initializeFhirValidator(key.packagePath(), key.basePackages(),
-                            key.profileBaseUrl()))
+                            key.profileBaseUrl(), key.igVersion))
                     .baseFHIRUrl(key.profileBaseUrl())
                     .packagePath(key.packagePath())
                     .igVersion(key.igVersion())
@@ -416,7 +416,7 @@ public class OrchestrationEngine {
             return all;
         }
 
-        public FhirValidator initializeFhirValidator(String shinNyPackagePath, Map<String, String> basePackages, String profileBaseUrl) {
+        public FhirValidator initializeFhirValidator(String shinNyPackagePath, Map<String, String> basePackages, String profileBaseUrl , String igVersion) {
             Span span = tracer.spanBuilder("OrchestrationEngine.initializeFhirValidator").startSpan();
             try {
                 LOG.info("Initializing FHIR Validator for package: {} inteactionId :{} ", shinNyPackagePath,
@@ -459,18 +459,24 @@ public class OrchestrationEngine {
                     LOG.warn("No Base packages defined for interactionId : {}", interactionId);
                 }
 
+                final var raceEthnicitySupport = new RaceEthnicityValidationSupport(
+                        fhirContext,
+                        "ig-packages/reference/race.psv");
+                supportChain.addValidationSupport(raceEthnicitySupport);
+                final var prePopulateSupport = new PrePopulateSupport(tracer, appLogger);
+                var prePopulatedValidationSupport = prePopulateSupport.build(fhirContext);
+                prePopulateSupport.addCodeSystems(supportChain, prePopulatedValidationSupport, igVersion);
+                supportChain.addValidationSupport(prePopulatedValidationSupport);
                 supportChain.addValidationSupport(npmPackageValidationSupport);
                 supportChain.addValidationSupport(defaultSupport);
                 supportChain.addValidationSupport(new CommonCodeSystemsTerminologyService(fhirContext));
                 supportChain.addValidationSupport(new SnapshotGeneratingValidationSupport(fhirContext));
                 supportChain.addValidationSupport(new InMemoryTerminologyServerValidationSupport(fhirContext));
-                final var prePopulateSupport = new PrePopulateSupport(tracer, appLogger);
-                var prePopulatedValidationSupport = prePopulateSupport.build(fhirContext);
-                prePopulateSupport.addCodeSystems(supportChain, prePopulatedValidationSupport);
+
                 supportChain.addValidationSupport(prePopulatedValidationSupport);
                 prePopulatedValidationSupport = null;
                 final var postPopulateSupport = new PostPopulateSupport(tracer, appLogger);
-                postPopulateSupport.update(supportChain,profileBaseUrl);
+                postPopulateSupport.update(supportChain, profileBaseUrl, igVersion);
                 final var cache = new CachingValidationSupport(supportChain);
                 final var instanceValidator = new FhirInstanceValidator(cache);
                 
@@ -593,8 +599,9 @@ public class OrchestrationEngine {
                         LOG.info("requested IG Version : " + headerIgVersion);
                         Map<String, String> basePackages = Map.of(
                                 "us-core", "ig-packages/fhir-v4/us-core/stu-7.0.0",
-                                "sdoh", "ig-packages/fhir-v4/sdoh-clinicalcare/stu-2.2.0",
-                                "uv-sdc", "ig-packages/fhir-v4/uv-sdc/stu-3.0.0");
+                                "sdoh", "ig-packages/fhir-v4/sdoh-clinicalcare/stu-2.3.0",
+                                "uv-sdc", "ig-packages/fhir-v4/uv-sdc/stu-3.0.0",
+                                "extensions", "ig-packages/fhir-v4/uv-extensions/5.2.0");
                         
                         String profileBaseUrl = profileUrl;
                         if (profileUrl != null) {

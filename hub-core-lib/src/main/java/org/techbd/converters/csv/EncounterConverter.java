@@ -37,8 +37,8 @@ import org.techbd.util.fhir.CoreFHIRUtil;
 @Order(5)
 public class EncounterConverter extends BaseConverter {
     private final TemplateLogger LOG;
-    public EncounterConverter(CodeLookupService codeLookupService, @Qualifier("primaryDslContext") final DSLContext primaryDslContext, AppLogger appLogger) {
-        super(codeLookupService,primaryDslContext);
+    public EncounterConverter(CodeLookupService codeLookupService, @Qualifier("primaryDslContext") DSLContext primaryDslContext, AppLogger appLogger) {
+        super(codeLookupService, primaryDslContext);
         this.LOG = appLogger.getLogger(EncounterConverter.class);
     }
 
@@ -82,7 +82,7 @@ public class EncounterConverter extends BaseConverter {
         
         idsGenerated.put(CsvConstants.ENCOUNTER_ID, encounter.getId());
 
-         String baseUrl = StringUtils.isNotBlank(baseFHIRUrl) ? baseFHIRUrl :  CoreFHIRUtil.getBaseFHIRURL();
+        String baseUrl = StringUtils.isNotBlank(baseFHIRUrl) ? baseFHIRUrl :  CoreFHIRUtil.getBaseFHIRURL();
         if (baseUrl.endsWith("/")) {
             baseUrl = baseUrl.substring(0, baseUrl.length() - 1);
         }
@@ -108,9 +108,9 @@ public class EncounterConverter extends BaseConverter {
 
         populateEncounterPeriod(encounter, screeningProfileData);
 
-        populatePatientReference(encounter, idsGenerated);
+        populatePatientReference(encounter, idsGenerated, baseUrl);
 
-        //populateLocationReference(encounter, screeningProfileData, idsGenerated);
+        //populateLocationReference(encounter, screeningProfileData, idsGenerated, baseUrl);
         
         // Narrative text = new Narrative();
         // text.setStatus(NarrativeStatus.GENERATED);
@@ -124,8 +124,8 @@ public class EncounterConverter extends BaseConverter {
         return List.of(bundleEntryComponent);
     }
 
-    private void populatePatientReference(Encounter encounter, Map<String, String> idsGenerated) {
-        encounter.setSubject(new Reference("Patient/" + idsGenerated.get(CsvConstants.PATIENT_ID)));
+    private void populatePatientReference(Encounter encounter, Map<String, String> idsGenerated, String baseUrl) {
+        encounter.setSubject(new Reference(baseUrl + "/Patient/" + idsGenerated.get(CsvConstants.PATIENT_ID)));
     }
 
     private void populateEncounterClass(Encounter encounter, ScreeningProfileData data, String interactionId) {
@@ -181,10 +181,10 @@ public class EncounterConverter extends BaseConverter {
     }
 
     private void populateLocationReference(Encounter encounter, ScreeningProfileData screeningResourceData,
-            Map<String, String> idsGenerated) {
+            Map<String, String> idsGenerated, String baseUrl) {
         if (screeningResourceData != null) {
             encounter.addLocation(new Encounter.EncounterLocationComponent()
-                    .setLocation(new Reference("Location/" + screeningResourceData.getEncounterLocation())));
+                    .setLocation(new Reference(baseUrl + "/Location/" + screeningResourceData.getEncounterLocation())));
         }
     }
     

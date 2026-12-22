@@ -23,10 +23,11 @@ import org.hl7.fhir.r4.model.Identifier;
 import org.hl7.fhir.r4.model.Meta;
 import org.hl7.fhir.r4.model.Patient;
 import org.hl7.fhir.r4.model.Patient.PatientCommunicationComponent;
-import org.jooq.DSLContext;
 import org.hl7.fhir.r4.model.Reference;
 import org.hl7.fhir.r4.model.ResourceType;
 import org.hl7.fhir.r4.model.StringType;
+import org.jooq.DSLContext;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.techbd.model.csv.DemographicData;
@@ -45,7 +46,7 @@ import org.techbd.util.fhir.CoreFHIRUtil;
 @Order(2)
 public class PatientConverter extends BaseConverter {
     private final TemplateLogger LOG;
-    public PatientConverter(CodeLookupService codeLookupService,final DSLContext primaryDslContext, AppLogger appLogger) {
+    public PatientConverter(CodeLookupService codeLookupService, @Qualifier("primaryDslContext") DSLContext primaryDslContext, AppLogger appLogger) {
         super(codeLookupService,primaryDslContext);
         LOG = appLogger.getLogger(PatientConverter.class);
     }
@@ -84,7 +85,7 @@ public class PatientConverter extends BaseConverter {
                 .sha256(generateUniqueId(screeningProfileData.getEncounterId(), qeAdminData.getFacilityId(),
                         demographicData.getPatientMrIdValue())));
         idsGenerated.put(CsvConstants.PATIENT_ID, patient.getId());
-         String baseUrl = StringUtils.isNotBlank(baseFHIRUrl) ? baseFHIRUrl :  CoreFHIRUtil.getBaseFHIRURL();
+        String baseUrl = StringUtils.isNotBlank(baseFHIRUrl) ? baseFHIRUrl :  CoreFHIRUtil.getBaseFHIRURL();
         if (baseUrl.endsWith("/")) {
             baseUrl = baseUrl.substring(0, baseUrl.length() - 1);
         }
@@ -97,7 +98,7 @@ public class PatientConverter extends BaseConverter {
         }                                                                                         
         patient.setLanguage("en");
         populatePatientWithExtensions(patient, demographicData, interactionId, baseUrl);
-        populateMrIdentifier(patient, demographicData,qeAdminData, idsGenerated );
+        populateMrIdentifier(patient, demographicData,qeAdminData, idsGenerated, baseUrl);
         populateMaIdentifier(patient, demographicData);
         populateSsnIdentifier(patient, demographicData);
         populatePatientName(patient, demographicData, baseUrl);
@@ -123,7 +124,6 @@ public class PatientConverter extends BaseConverter {
 
             String[] codes = demographicData.getRaceCode().split(";");
             String[] displays = StringUtils.defaultString(demographicData.getRaceCodeDescription()).split(";");
-
             StringBuilder raceTextBuilder = new StringBuilder();
 
             for (int i = 0; i < codes.length; i++) {
@@ -157,10 +157,9 @@ public class PatientConverter extends BaseConverter {
         if (StringUtils.isNotEmpty(demographicData.getEthnicityCode())) {
             String[] rawCodes = demographicData.getEthnicityCode().split(";");
             List<String> validCodes = Arrays.stream(rawCodes)
-                    .map(String::trim)
-                    .filter(code -> !("ASKU".equalsIgnoreCase(code) || "UNK".equalsIgnoreCase(code)
-                            || "asked-declined".equalsIgnoreCase(code)))
-                    .collect(Collectors.toList());
+                .map(String::trim)
+                .filter(code -> !("ASKU".equalsIgnoreCase(code) || "UNK".equalsIgnoreCase(code)|| "asked-declined".equalsIgnoreCase(code)))
+                .collect(Collectors.toList());
 
             if (!validCodes.isEmpty()) {
                 Extension ethnicityExtension = new Extension("http://hl7.org/fhir/us/core/StructureDefinition/us-core-ethnicity");
@@ -244,7 +243,7 @@ public class PatientConverter extends BaseConverter {
             String[] systems = StringUtils.defaultString(demographicData.getGenderIdentityCodeSystem()).split(";");
             String[] descriptions = StringUtils.defaultString(demographicData.getGenderIdentityCodeDescription()).split(";");
 
-            Extension genderIdentityExtension = new Extension(baseUrl + "/StructureDefinition/shinny-gender-identity");
+            Extension genderIdentityExtension = new Extension("http://hl7.org/fhir/us/core/StructureDefinition/us-core-genderIdentity");
             CodeableConcept genderConcept = new CodeableConcept();
 
             for (int i = 0; i < rawCodes.length; i++) {
@@ -314,7 +313,7 @@ public class PatientConverter extends BaseConverter {
 
    
 
-    private static void populateMrIdentifier(Patient patient, DemographicData data,QeAdminData qeAdminData,Map<String,String> idsGenerated) {
+    private static void populateMrIdentifier(Patient patient, DemographicData data,QeAdminData qeAdminData,Map<String,String> idsGenerated, String baseUrl) {
         if (StringUtils.isNotEmpty(data.getPatientMrIdValue())) {
             Identifier identifier = new Identifier();
             Coding coding = new Coding();
@@ -328,7 +327,7 @@ public class PatientConverter extends BaseConverter {
 
             // Optional: Add assigner if needed (uncomment if required)
             Reference assigner = new Reference();
-            assigner.setReference("Organization/"+idsGenerated.get(CsvConstants.ORGANIZATION_ID));
+            assigner.setReference(baseUrl + "/Organization/"+idsGenerated.get(CsvConstants.ORGANIZATION_ID));
             // populate while organization is populated
             identifier.setAssigner(assigner);
 
@@ -363,7 +362,7 @@ public class PatientConverter extends BaseConverter {
             type.addCoding(coding);
             type.setText("Social Security Number");
             identifier.setType(type);
-            identifier.setSystem("http://www.ssa.gov/"); // TODO : remove static reference
+            identifier.setSystem("http://hl7.org/fhir/sid/us-ssn/"); // TODO : remove static reference
             identifier.setValue(data.getPatientSsIdValue());
             patient.addIdentifier(identifier);
         }

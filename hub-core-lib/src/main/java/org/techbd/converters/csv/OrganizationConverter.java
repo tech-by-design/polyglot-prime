@@ -10,7 +10,6 @@ import org.hl7.fhir.r4.model.Address;
 import org.hl7.fhir.r4.model.Bundle;
 import org.hl7.fhir.r4.model.Bundle.BundleEntryComponent;
 import org.hl7.fhir.r4.model.Bundle.HTTPVerb;
-import org.jooq.DSLContext;
 import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.Coding;
 import org.hl7.fhir.r4.model.Identifier;
@@ -18,6 +17,7 @@ import org.hl7.fhir.r4.model.Meta;
 import org.hl7.fhir.r4.model.Organization;
 import org.hl7.fhir.r4.model.ResourceType;
 import org.hl7.fhir.r4.model.StringType;
+import org.jooq.DSLContext;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -40,8 +40,8 @@ import org.techbd.util.fhir.CoreFHIRUtil;
 @Order(1)
 public class OrganizationConverter extends BaseConverter {
     private final TemplateLogger LOG;
-    public OrganizationConverter(CodeLookupService codeLookupService, @Qualifier("primaryDslContext") final DSLContext dslContext, AppLogger appLogger) {
-        super(codeLookupService,dslContext);
+    public OrganizationConverter(CodeLookupService codeLookupService, @Qualifier("primaryDslContext") DSLContext primaryDslContext,AppLogger appLogger) {
+        super(codeLookupService,primaryDslContext);
         LOG = appLogger.getLogger(OrganizationConverter.class);
     }
 
@@ -79,7 +79,7 @@ public class OrganizationConverter extends BaseConverter {
         setMeta(organization,baseFHIRUrl);
         organization.setId(CsvConversionUtil.sha256(qeAdminData.getFacilityId())); // Assuming qrAdminData contains orgId
         idsGenerated.put(CsvConstants.ORGANIZATION_ID,organization.getId());
-         String baseUrl = StringUtils.isNotBlank(baseFHIRUrl) ? baseFHIRUrl :  CoreFHIRUtil.getBaseFHIRURL();
+        String baseUrl = StringUtils.isNotBlank(baseFHIRUrl) ? baseFHIRUrl : CoreFHIRUtil.getBaseFHIRURL();
         if (baseUrl.endsWith("/")) {
             baseUrl = baseUrl.substring(0, baseUrl.length() - 1);
         }
@@ -113,13 +113,14 @@ public class OrganizationConverter extends BaseConverter {
                     "http://www.medicaid.gov/", "MA",
                     "http://www.irs.gov/", "TAX");
 
-            String rawSystem = data.getScreeningEntityIdCodeSystem(); // system string from CSV
+            String rawSystem = data.getScreeningEntityIdCodeSystem();
             String code = systemToCodeMap.getOrDefault(rawSystem, "UNKNOWN");
             String system = fetchSystem(code, rawSystem, CsvConstants.SCREENING_ENITITY_ID, interactionId);
 
+            String typeCodingSystem = "http://terminology.hl7.org/CodeSystem/v2-0203";
             Identifier identifier = new Identifier();
             Coding coding = new Coding();
-            coding.setSystem(system);
+            coding.setSystem(typeCodingSystem);
             coding.setCode(code);
             CodeableConcept type = new CodeableConcept();
             type.addCoding(coding);
@@ -128,7 +129,7 @@ public class OrganizationConverter extends BaseConverter {
             identifier.setValue(data.getScreeningEntityId());
             organization.addIdentifier(identifier);
         }
-    }    
+    }
 
     private void populateOrganizationType(Organization organization, QeAdminData data, String interactionId) {
         if (StringUtils.isNotEmpty(data.getOrganizationTypeCode()) || StringUtils.isNotEmpty(data.getOrganizationTypeDisplay())) {
