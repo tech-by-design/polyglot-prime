@@ -67,7 +67,7 @@ public abstract class BaseIgValidationTest {
         // Base packages for external dependencies
         Map<String, String> basePackages = new HashMap<>();
         basePackages.put("us-core", "ig-packages/fhir-v4/us-core/stu-7.0.0");
-        basePackages.put("sdoh", "ig-packages/fhir-v4/sdoh-clinicalcare/stu-2.2.0");
+        basePackages.put("sdoh", "ig-packages/fhir-v4/sdoh-clinicalcare/stu-2.3.0");
         basePackages.put("uv-sdc", "ig-packages/fhir-v4/uv-sdc/stu-3.0.0");
 
         // Shinny Packages
@@ -80,11 +80,11 @@ public abstract class BaseIgValidationTest {
         shinny.put("ig-version", "1.9.4");
         shinnyPackages.put("shinny", shinny);
 
-        // Test Shinny version 1.9.4
+        // Test Shinny version 2.0.1
         Map<String, String> testshinny = new HashMap<>();
         testshinny.put("profile-base-url", "http://test.shinny.org/us/ny/hrsn");
-        testshinny.put("package-path", "ig-packages/shin-ny-ig/test-shinny/v1.9.4");
-        testshinny.put("ig-version", "1.9.4");
+        testshinny.put("package-path", "ig-packages/shin-ny-ig/test-shinny/v2.0.1");
+        testshinny.put("ig-version", "2.0.1");
         shinnyPackages.put("test-shinny", testshinny);
 
         fhirV4Config.setBasePackages(basePackages);
