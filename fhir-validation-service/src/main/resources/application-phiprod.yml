@@ -3,7 +3,7 @@ org:
     ig-packages:
       fhir-v4:
         shinny-packages:
-          shinny-v1-9-4:
+          shinny-v2-0-1:
             profile-base-url: http://shinny.org/us/ny/hrsn
-            package-path: ig-packages/shin-ny-ig/shinny/v1.9.4
-            ig-version: 1.9.4
+            package-path: ig-packages/shin-ny-ig/shinny/v2.0.1
+            ig-version: 2.0.1
