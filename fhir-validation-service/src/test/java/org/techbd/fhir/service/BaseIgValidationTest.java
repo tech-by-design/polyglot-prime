@@ -59,11 +59,11 @@ public abstract class BaseIgValidationTest {
         basePackages.put("uv-extensions", "ig-packages/fhir-v4/uv-extensions/5.2.0");
         // SHIN-NY Packages
         Map<String, ShinnyPackageConfig> shinnyPackages = new HashMap<>();
-        // SHIN-NY version 1.9.4 (loaded at startup)
+        // SHIN-NY version 2.0.1 (loaded at startup)
         ShinnyPackageConfig shinny = new ShinnyPackageConfig();
         shinny.setProfileBaseUrl("http://shinny.org/us/ny/hrsn");
-        shinny.setPackagePath("ig-packages/shin-ny-ig/shinny/v1.9.4");
-        shinny.setIgVersion("1.9.4");
+        shinny.setPackagePath("ig-packages/shin-ny-ig/shinny/v2.0.1");
+        shinny.setIgVersion("2.0.1");
         shinnyPackages.put("shinny", shinny);
         // SHIN-NY version 2.0.1 (default package, loaded on demand)
         ShinnyPackageConfig testshinny = new ShinnyPackageConfig();
