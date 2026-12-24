@@ -118,8 +118,8 @@ public class FhirReplayService {
                         fhirService.sendToScoringEngine(                                
                                 null,
                                 appConfig.getDefaultDatalakeApiUrl(),
-                                MediaType.APPLICATION_JSON_VALUE,
                                 tenant,
+                                null,
                                 null,
                                 null,
                                 null,
