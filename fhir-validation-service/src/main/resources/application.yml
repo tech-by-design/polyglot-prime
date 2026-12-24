@@ -66,5 +66,5 @@ org:
     operationOutcomeHelpUrl: "https://techbd.org/get-help/"
     dataLedgerApiUrl: ${TECHBD_DATA_LEDGER_API_URL}
     dataLedgerApiKeySecretName: techbd-nyec-dataledger-api-key
-    dataLedgerTracking: ${TECHBD_DATA_LEDGER_TRACKING_ENABLED:false}
+    dataLedgerTracking: ${TECHBD_DATA_LEDGER_TRACKING_ENABLED:true}
     dataLedgerDiagnostics: ${TECHBD_DATA_LEDGER_DIAGNOSTICS_ENABLED:true}
