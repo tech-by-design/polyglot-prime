@@ -2,10 +2,10 @@
   <id>3ab2e65e-b5fd-448d-b879-e42bc1a00203</id>
   <nextMetaDataId>5</nextMetaDataId>
   <name>FhirBundleSubmission</name>
-  <description>Version 0.8.52
+  <description>Version 0.8.53
 Implemented replay of FHIR Bundles to insert the missing natures.
 Added the filter for interacion id to replay.</description>
-  <revision>97</revision>
+  <revision>119</revision>
   <sourceConnector version="26.9.0">
     <metaDataId>0</metaDataId>
     <name>sourceConnector</name>
@@ -295,7 +295,7 @@ if (isReplay) {
 
     var replayHeader = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Replay-ID&apos;);
     channelMap.put(&apos;replayID&apos;, replayHeader == null ? &quot;&quot; : String(replayHeader).trim());
-    channelMap.put(&apos;interactionId&apos;, interactionId == null ? &quot;&quot; : String(interactionId).trim());
+    channelMap.put(&apos;replayInteractionId&apos;, interactionId == null ? &quot;&quot; : String(interactionId).trim());
 
     // =====================================================
     // Required Header Validation
@@ -1119,7 +1119,9 @@ return (
           <queueBufferSize>1000</queueBufferSize>
           <reattachAttachments>true</reattachAttachments>
         </destinationConnectorProperties>
-        <script>// ------------------------------------------------------------
+        <script>
+/*
+// ------------------------------------------------------------
 // Resolve Processing Agent (Same logic as Java service)
 // ------------------------------------------------------------
 function resolveProcessingAgent(tenantId) {
@@ -1325,6 +1327,18 @@ channelMap.put(&quot;datalake_status_code&quot;, statusCode);
 channelMap.put(&quot;datalake_status_text&quot;, statusText);
 channelMap.put(&quot;datalake_response_body&quot;, responseBody);
 channelMap.put(&quot;datalake_response_message&quot;, dataLakeErrorMessage);
+*/
+
+response = sendToDataLake();
+
+// ------------------------------------------------------------
+// Store For Postprocessor
+// ------------------------------------------------------------
+channelMap.put(&quot;datalake_status_code&quot;, response.statusCode);
+channelMap.put(&quot;datalake_status_text&quot;, response.statusText);
+channelMap.put(&quot;datalake_response_body&quot;, response.responseBody);
+channelMap.put(&quot;datalake_response_message&quot;, response.dataLakeErrorMessage);
+logger.info(&quot;dest_datalake JS Writer Settings ended ==================== &quot;);
 
 return;</script>
       </properties>
@@ -2065,6 +2079,7 @@ function replay_forwardToDataLakeAndSave(details, interactionId, tenantName, uri
     var start = Instant.now();
 
     try {
+        channelMap.put(&apos;updatedFhirJson&apos;, details.payload);
         response = sendToDataLake(details.payload, tenantName);
         if (response == null) { throw &quot;No response from DataLake&quot;; }
         try {
@@ -2121,7 +2136,8 @@ if (contextPath == &quot;/replay/fhir&quot; || contextPath == &quot;/replay/fhir
     var tenantId = channelMap.get(&quot;tenantId&quot;);
     var source = channelMap.get(&quot;source&quot;);
     var filter_source_type = channelMap.get(&quot;filter_source_type&quot;); /*To get the fhir bundles (with any missing nature) generated from filter_source_type (CCDA/HL7V2/CSV/FHIR) files only*/
-    var headerInteractionID = channelMap.get(&quot;interactionId&quot;); 
+    //var headerInteractionID = channelMap.get(&quot;interactionId&quot;); 
+    var headerInteractionID = String($(&apos;headers&apos;).getHeader(&apos;X-TechBD-Interaction-ID&apos;) || &quot;&quot;);
     var interactionIDFilter = (headerInteractionID == null || String(headerInteractionID).trim() === &quot;&quot;) ? null : String(headerInteractionID).trim();
 
     var result = replay_getBundlesWithMissingNatures(source, startDate, endDate, tenantId, filter_source_type, interactionIDFilter);
@@ -2399,6 +2415,7 @@ if (isReplay) {
     channelMap.put(&apos;startDate&apos;, getQueryParameter(sourceMap.get(&apos;uri&apos;), &apos;startDate&apos;));
     channelMap.put(&apos;endDate&apos;, getQueryParameter(sourceMap.get(&apos;uri&apos;), &apos;endDate&apos;));
     channelMap.put(&apos;source&apos;, getQueryParameter(sourceMap.get(&apos;uri&apos;), &apos;source&apos;));
+    channelMap.put(&apos;replayInteractionId&apos;, String($(&apos;headers&apos;).getHeader(&apos;X-TechBD-Interaction-ID&apos;) || &quot;&quot;));
     return message;
 }
 
@@ -3204,7 +3221,7 @@ return;</undeployScript>
     <metadata>
       <enabled>true</enabled>
       <lastModified>
-        <time>1797933225471</time>
+        <time>1798047322690</time>
         <timezone>Asia/Calcutta</timezone>
       </lastModified>
       <pruningSettings>
@@ -3216,8 +3233,8 @@ return;</undeployScript>
     </metadata>
     <channelTags>
       <channelTag>
-        <id>dfb06e6b-6506-49a3-b901-a6abbc35805c</id>
-        <name>0_8_52</name>
+        <id>0fca6e74-c354-47a7-bd72-0ca2c85a7e6b</id>
+        <name>0_8_53</name>
         <channelIds>
           <string>3ab2e65e-b5fd-448d-b879-e42bc1a00203</string>
           <string>f701ba21-58fd-4731-827f-7e2af70c0e52</string>

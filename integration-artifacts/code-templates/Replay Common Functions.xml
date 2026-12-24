@@ -1,7 +1,7 @@
 <codeTemplateLibrary version="4.6.0">
   <id>b5807b38-be1b-4a0b-8aaf-6abe12b5c30b</id>
   <name>Replay Common Functions</name>
-  <revision>17</revision>
+  <revision>20</revision>
   <description>version: 0.1.1</description>
   <includeNewChannels>false</includeNewChannels>
   <enabledChannelIds class="sorted-set">
@@ -590,7 +590,7 @@ function resolveProcessingAgent(tenantId) {
     @param  {text}  tenantId - Tenant ID for the Bundle
 	@return {jsonb} return json object with statusCode, statusText and responseBody
 */
-function sendToDataLake(payload, tenantId) {
+/*function sendToDataLake(payload, tenantId) {
     var DefaultHttpClient = Packages.org.apache.http.impl.client.DefaultHttpClient;
     var HttpPost = Packages.org.apache.http.client.methods.HttpPost;
     var StringEntity = Packages.org.apache.http.entity.StringEntity;
@@ -720,7 +720,214 @@ function sendToDataLake(payload, tenantId) {
         statusText: statusText,
         responseBody: responseBody
     };
-}</code>
+}*/
+
+// ------------------------------------------------------------
+// Resolve Processing Agent (Same logic as Java service)
+// ------------------------------------------------------------
+function resolveProcessingAgent(tenantId) {
+
+    var featureEnabled = String(globalChannelMap.get(&quot;ORG_TECHBD_PROCESSING_AGENT_FEATURE_ENABLED&quot;));
+    var tenantIds = String(globalChannelMap.get(&quot;ORG_TECHBD_PROCESSING_AGENT_TENANT_IDS&quot;));
+    var value = String(globalChannelMap.get(&quot;ORG_TECHBD_PROCESSING_AGENT_VALUE&quot;));
+    tenantId = String(tenantId);
+
+    //logger.info(&quot;Feature Flag: &quot; + featureEnabled + &quot; Tenant IDs Config: &quot; + tenantIds + &quot; Configured Value: &quot; + value + &quot; Incoming TenantId: [&quot; + tenantId + &quot;]&quot;);
+
+    if (!tenantId || featureEnabled !== &quot;true&quot;) {
+        logger.info(&quot;Feature disabled or tenantId missing&quot;);
+        return tenantId;
+    }
+  var incomingTenant = tenantId.trim().toLowerCase();
+    var tenantList = tenantIds.split(&quot;,&quot;);
+
+    for (var i = 0; i &lt; tenantList.length; i++) {
+        var configTenant = String(tenantList[i]).trim().toLowerCase();
+        if (configTenant === incomingTenant) {
+            logger.info(&quot;Tenant matched. Returning value: &quot; + value);
+            return value;
+        }
+    }
+    return tenantId;
+}
+
+function sendToDataLake() {
+    logger.info(&quot;sendToDataLake started ==================== &quot;);
+    // ------------------------------------------------------------
+    // Imports  (DefaultHttpClient removed - shared client is used)
+    // ------------------------------------------------------------
+    var HttpPost = Packages.org.apache.http.client.methods.HttpPost;
+    var StringEntity = Packages.org.apache.http.entity.StringEntity;
+    var EntityUtils = Packages.org.apache.http.util.EntityUtils;
+
+    // ------------------------------------------------------------
+    // mTLS switch (true = mTLS / higher env, false = API key / lower env)
+    // ------------------------------------------------------------
+    var mtlsEnabled = String(globalChannelMap.get(&quot;DATALAKE_MTLS_ENABLED&quot;) || &quot;false&quot;).trim().toLowerCase() === &quot;true&quot;;
+    //logger.info(&quot;DataLake mTLS enabled: &quot; + mtlsEnabled);
+
+    // ------------------------------------------------------------
+    // Get Required Values
+    // ------------------------------------------------------------
+    var datalakeApiUrl = channelMap.get(&quot;DATALAKE_API_URL&quot;);
+    var tenantId = channelMap.get(&apos;tenantId&apos;);
+    var apiKey = globalChannelMap.get(&quot;DATA_LAKE_API_KEY&quot;);
+   if (!datalakeApiUrl) {
+        throw &quot;DATALAKE_API_URL is missing&quot;;
+    }
+    if (!tenantId) {
+        throw &quot;Tenant ID is missing&quot;;
+    }
+    if (!mtlsEnabled &amp;&amp; !apiKey) {
+        throw &quot;DATA_LAKE_API_KEY is missing&quot;;
+    }
+
+    // ------------------------------------------------------------
+    // Build Final URL
+    // ------------------------------------------------------------
+    var processingAgent = resolveProcessingAgent(tenantId);
+    var finalUrl = datalakeApiUrl + &quot;?processingAgent=&quot; + processingAgent;
+    //logger.info(&quot;Calling DataLake URL: &quot; + finalUrl);
+
+    // ------------------------------------------------------------
+    // Payload
+    // ------------------------------------------------------------
+    var payload = channelMap.get(&apos;updatedFhirJson&apos;);
+
+    // ------------------------------------------------------------
+    // Execute Request
+    // ------------------------------------------------------------
+    var statusCode = 500;
+    var statusText = &quot;&quot;;
+    var responseBody = &quot;&quot;;
+    var dataLakeErrorMessage = &quot;&quot;;
+    var response = null;
+
+    try {
+
+        // Guard: dest_bundle did not produce an updated bundle (validation response
+        // empty/unparseable, or bundle discarded). Fails with a clear message instead
+        // of &quot;Source string may not be null&quot;.
+        if (payload == null || String(payload).trim() === &quot;&quot;) {
+            throw &quot;updatedFhirJson is missing - dest_bundle did not produce an updated bundle (validation response empty/unparseable or action discarded)&quot;;
+        }
+
+        if (mtlsEnabled) {
+            // ---------------- mTLS (higher env) - unchanged ----------------
+            var mtlsKeystoreUid = &quot;nyec-datalake-mtls.JKS&quot;;
+            var mtlsCertAlias = &quot;techbd-datalake (tech-by-design-intermediate-ca)&quot;;
+            var mtlsTruststoreUid = &quot;datalake-outbound-trust.JKS&quot;;
+
+            var headers = new java.util.HashMap();
+            headers.put(&quot;X-TechBD-Tenant-ID&quot;, String(tenantId));
+            headers.put(&quot;Content-Type&quot;, &quot;application/json&quot;);
+            if (apiKey) {
+                headers.put(&quot;x-api-key&quot;, String(apiKey));
+            }
+
+           var sslParams = new java.util.HashMap();
+            sslParams.put(&quot;truststoreUid&quot;, mtlsTruststoreUid);
+            sslParams.put(&quot;validationMode&quot;, &quot;pkix&quot;);
+            sslParams.put(&quot;revocationMode&quot;, &quot;disabled&quot;);
+            sslParams.put(&quot;softFail&quot;, false);
+            sslParams.put(&quot;hostnameVerify&quot;, true);
+            sslParams.put(&quot;clientCertEnabled&quot;, true);
+            sslParams.put(&quot;keystoreUid&quot;, mtlsKeystoreUid);
+            sslParams.put(&quot;certAlias&quot;, mtlsCertAlias);
+            sslParams.put(&quot;tls13&quot;, true);
+            sslParams.put(&quot;tls12&quot;, true);
+            sslParams.put(&quot;tls11&quot;, false);
+
+            var httpParams = new java.util.HashMap();
+            httpParams.put(&quot;connectTimeoutMs&quot;, 15000);
+            httpParams.put(&quot;readTimeoutMs&quot;, 30000);
+            httpParams.put(&quot;throwOnHttpError&quot;, false);
+            httpParams.put(&quot;captureHeaders&quot;, false);
+            httpParams.put(&quot;followRedirects&quot;, true);
+
+            var mtlsResponse = SSLHelper.httpsPost(finalUrl, payload, headers, sslParams, httpParams);
+            statusCode   = parseInt(String(mtlsResponse.get(&quot;status&quot;)), 10);
+            statusText   = String(mtlsResponse.get(&quot;reason&quot;));
+            var mtlsBody = mtlsResponse.get(&quot;body&quot;);
+            responseBody = (mtlsBody != null) ? String(mtlsBody) : &quot;&quot;;
+
+        } else {
+            // ---------------- API key only (lower env) - shared pooled client ----------------
+            var client = globalChannelMap.get(&quot;HTTP_CLIENT&quot;);
+            if (client == null) {
+                throw &quot;HTTP_CLIENT is not initialized. Check the channel deploy script.&quot;;
+            }
+
+              var post = new HttpPost(finalUrl);
+            post.setHeader(&quot;X-TechBD-Tenant-ID&quot;, String(tenantId));
+            post.setHeader(&quot;Content-Type&quot;, &quot;application/fhir+json&quot;);
+            post.setHeader(&quot;x-api-key&quot;, String(apiKey));
+            post.setEntity(new StringEntity(String(payload), &quot;UTF-8&quot;));
+
+            response = client.execute(post);
+            var statusLine = response.getStatusLine();
+            statusCode = statusLine.getStatusCode();
+            statusText = statusLine.getReasonPhrase();
+
+            if (response.getEntity() != null) {
+                responseBody = String(EntityUtils.toString(response.getEntity(), &quot;UTF-8&quot;));
+            }
+        }
+
+        //logger.info(&quot;DataLake Status Code: &quot; + statusCode + &quot; DataLake Status Text: &quot; + statusText + &quot; DataLake Response Body: &quot; + responseBody);
+
+    } catch (e) {
+
+        logger.error(&quot;Error calling DataLake API: &quot; + e);
+        var bundleAsyncInteractionId = channelMap.get(&quot;interactionId&quot;);
+
+        logger.error(
+            &quot;NYEC_API_CALL_FAILED &quot; +
+            &quot;REGISTER State Fail&quot; +
+            &quot; : Register State Failure - Exception while sending FHIR payload to datalake URL &quot; +
+            datalakeApiUrl +
+            &quot; for interaction id &quot; + bundleAsyncInteractionId +
+            &quot; (mtlsEnabled=&quot; + mtlsEnabled + &quot;) error: &quot; + e
+        );
+
+        statusCode = 500;
+
+        var errMsg = &quot;&quot;;
+        if (e.javaException) {
+            errMsg = e.javaException.getMessage();
+        } else if (e.message) {
+            errMsg = e.message;
+        } else {
+            errMsg = e.toString();
+        }
+        logger.info(&quot;Error Message: &quot; + errMsg);
+
+        if (e.javaException &amp;&amp; e.javaException instanceof java.net.UnknownHostException) {
+            var host = String(datalakeApiUrl).replace(/^https?:\/\//, &apos;&apos;).split(&quot;/&quot;)[0];
+            errMsg = &quot;Failed to resolve &apos;&quot; + host + &quot;&apos;&quot;;
+        }
+
+        statusText = &quot;Exception&quot;;
+        responseBody = e.toString();
+        dataLakeErrorMessage = errMsg;
+
+    } finally {
+        // Release the connection back to the pool. Do NOT close/shutdown the shared client.
+        try {
+            if (response != null) {
+                EntityUtils.consumeQuietly(response.getEntity());
+                response.close();
+            }
+        } catch (ignore) {}
+    }
+    logger.info(&quot;sendToDataLake ended ==================== &quot;);
+    return {
+            statusCode: statusCode,
+            statusText: statusText,
+            responseBody: responseBody,
+            dataLakeErrorMessage: dataLakeErrorMessage
+        };         
+</code>
       </properties>
     </codeTemplate>
   </codeTemplates>

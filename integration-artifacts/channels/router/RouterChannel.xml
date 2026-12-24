@@ -2,9 +2,9 @@
   <id>439731b6-d490-42cc-a4f8-a15c50ee2fe9</id>
   <nextMetaDataId>4</nextMetaDataId>
   <name>RouterChannel</name>
-  <description>Version: 0.2.30
-Implemented replay of FHIR, CCDA, HL7V2 and CSV files to insert the missing natures. Change the replay endpoint to replay/fhir.</description>
-  <revision>36</revision>
+  <description>Version: 0.2.31
+Implemented replay of FHIR, CCDA, HL7V2 and CSV files to insert the missing natures. Changes made to handle the incoming Interaction ID as header for the replay channels.</description>
+  <revision>23</revision>
   <sourceConnector version="26.6.0">
     <metaDataId>0</metaDataId>
     <name>sourceConnector</name>
@@ -806,8 +806,21 @@ if (headers != null) {
     }
 }
 
-headersMap.put(&quot;X-TechBD-Interaction-ID&quot;, interactionId);
-logger.info(logPrefix + &quot;Added X-TechBD-Interaction-ID to router headers: &quot; + interactionId);
+//headersMap.put(&quot;X-TechBD-Interaction-ID&quot;, interactionId);
+//logger.info(logPrefix + &quot;Added X-TechBD-Interaction-ID to router headers: &quot; + interactionId);
+
+// replay endpoints (/replay/fhir, /replay/ccda, /replay/hl7v2, /replay/flatfile/csv, /Bundle/replay):
+// the interaction id is a FILTER there, so forward only an id the caller supplied
+//var isReplayRequest = /(^|\/)replay(\/|$)/i.test(String(requestedPath || &quot;&quot;).split(&quot;?&quot;)[0]);
+var isReplayRequest = /^\/replay(\/|$)/i.test(String(requestedPath || &quot;&quot;).split(&quot;?&quot;)[0]);
+
+if (isReplayRequest) {
+    logger.info(logPrefix + &quot;Replay request: not injecting a generated X-TechBD-Interaction-ID&quot;);
+} else {
+    headersMap.put(&quot;X-TechBD-Interaction-ID&quot;, interactionId);
+    logger.info(logPrefix + &quot;Added X-TechBD-Interaction-ID to router headers: &quot; + interactionId);
+}
+
 // Send headers via HTTP Sender
 connectorMap.put(&quot;routerheaders&quot;, headersMap);
 
@@ -842,7 +855,8 @@ if (inboundParams != null) {
 }
 
 var isOperationOutcomeStatus = String(requestedPath || &quot;&quot;).replace(/\/$/, &quot;&quot;) == &quot;/Bundles/status/operation-outcome&quot;;
-if (!isOperationOutcomeStatus &amp;&amp; !headersMap.containsKey(&quot;X-TechBD-Interaction-ID&quot;)) {
+//if (!isOperationOutcomeStatus &amp;&amp; !headersMap.containsKey(&quot;X-TechBD-Interaction-ID&quot;)) {
+if (!isOperationOutcomeStatus &amp;&amp; !isReplayRequest &amp;&amp; !headersMap.containsKey(&quot;X-TechBD-Interaction-ID&quot;)) {
     headersMap.put(&quot;X-TechBD-Interaction-ID&quot;, interactionId);
     logger.info(logPrefix + &quot;Added X-TechBD-Interaction-ID to router headers: &quot; + interactionId);
 } else {
@@ -1714,7 +1728,7 @@ return;</undeployScript>
     <metadata>
       <enabled>true</enabled>
       <lastModified>
-        <time>1797925359596</time>
+        <time>1798082751858</time>
         <timezone>Asia/Calcutta</timezone>
       </lastModified>
       <pruningSettings>
@@ -1725,8 +1739,8 @@ return;</undeployScript>
     </metadata>
     <channelTags>
       <channelTag>
-        <id>5553d8b1-a4ef-4d4b-9719-dc87437976a0</id>
-        <name>0_2_30</name>
+        <id>6bfa1be8-94c9-4145-9526-07a9bff881ca</id>
+        <name>0_2_31</name>
         <channelIds>
           <string>28be0628-cfe1-4c16-8acc-4a53928c9c34</string>
           <string>417892cd-09d4-47fe-b7c9-c7164db71938</string>
