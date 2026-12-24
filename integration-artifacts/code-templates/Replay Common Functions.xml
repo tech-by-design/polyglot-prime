@@ -2,7 +2,7 @@
   <id>b5807b38-be1b-4a0b-8aaf-6abe12b5c30b</id>
   <name>Replay Common Functions</name>
   <revision>20</revision>
-  <description>version: 0.1.1</description>
+  <description>version: 0.1.2</description>
   <includeNewChannels>false</includeNewChannels>
   <enabledChannelIds class="sorted-set">
     <string>3ab2e65e-b5fd-448d-b879-e42bc1a00203</string>
@@ -772,7 +772,7 @@ function sendToDataLake() {
     var datalakeApiUrl = channelMap.get(&quot;DATALAKE_API_URL&quot;);
     var tenantId = channelMap.get(&apos;tenantId&apos;);
     var apiKey = globalChannelMap.get(&quot;DATA_LAKE_API_KEY&quot;);
-   if (!datalakeApiUrl) {
+    if (!datalakeApiUrl) {
         throw &quot;DATALAKE_API_URL is missing&quot;;
     }
     if (!tenantId) {
@@ -825,7 +825,7 @@ function sendToDataLake() {
                 headers.put(&quot;x-api-key&quot;, String(apiKey));
             }
 
-           var sslParams = new java.util.HashMap();
+            var sslParams = new java.util.HashMap();
             sslParams.put(&quot;truststoreUid&quot;, mtlsTruststoreUid);
             sslParams.put(&quot;validationMode&quot;, &quot;pkix&quot;);
             sslParams.put(&quot;revocationMode&quot;, &quot;disabled&quot;);
@@ -858,7 +858,7 @@ function sendToDataLake() {
                 throw &quot;HTTP_CLIENT is not initialized. Check the channel deploy script.&quot;;
             }
 
-              var post = new HttpPost(finalUrl);
+            var post = new HttpPost(finalUrl);
             post.setHeader(&quot;X-TechBD-Tenant-ID&quot;, String(tenantId));
             post.setHeader(&quot;Content-Type&quot;, &quot;application/fhir+json&quot;);
             post.setHeader(&quot;x-api-key&quot;, String(apiKey));
@@ -926,7 +926,8 @@ function sendToDataLake() {
             statusText: statusText,
             responseBody: responseBody,
             dataLakeErrorMessage: dataLakeErrorMessage
-        };         
+        };
+}        
 </code>
       </properties>
     </codeTemplate>
