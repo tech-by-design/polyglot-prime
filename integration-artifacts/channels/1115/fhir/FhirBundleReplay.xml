@@ -4,7 +4,7 @@
   <name>FhirBundleReplay</name>
   <description>Version: 0.1.8
 Implemented mtls certificate data lake submission.</description>
-  <revision>11</revision>
+  <revision>15</revision>
   <sourceConnector version="26.9.0">
     <metaDataId>0</metaDataId>
     <name>sourceConnector</name>
@@ -2284,7 +2284,13 @@ logger.info(&quot;DESTINATION ENDS ###&quot;);</script>
 ///////////////////////////////////////////////////////////////////////////
 // Access the required header values using getHeader method
 
+try {
+   
+    globalChannelMap.put(&quot;DATALAKE_MTLS_ENABLED&quot;, LookupHelper.get(&quot;Config&quot;, &quot;DATALAKE_MTLS_ENABLED&quot;));
 
+} catch (e) {
+    logger.error(&quot; Error processing DataLake Mtls Enabled or not: &quot; + e.message);
+}
 
 
 var requestedPath = sourceMap.get(&apos;contextPath&apos;);
@@ -3003,7 +3009,7 @@ return;</undeployScript>
     <metadata>
       <enabled>true</enabled>
       <lastModified>
-        <time>1798459199681</time>
+        <time>1798459942395</time>
         <timezone>Asia/Calcutta</timezone>
       </lastModified>
       <pruningSettings>
