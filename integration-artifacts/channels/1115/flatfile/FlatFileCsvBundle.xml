@@ -1,11 +1,10 @@
 <channel version="26.9.0">
-  <id>00340250-ce9b-4d83-a27b-a49a7cb1fa1f</id>
+  <id>b3d4d97f-6247-4b86-8820-19aba1aa3a01</id>
   <nextMetaDataId>4</nextMetaDataId>
   <name>FlatFileCsvBundle</name>
-  <description>Version: 0.9.33
-Updated the CSV replay endpoint from /replay/csv to /replay/flatfile/csv in the FlatFileCsvBundle channel.
-</description>
-  <revision>12</revision>
+  <description>Version: 0.9.34
+Update CSV replay endpoint to use POST method</description>
+  <revision>22</revision>
   <sourceConnector version="26.9.0">
     <metaDataId>0</metaDataId>
     <name>sourceConnector</name>
@@ -623,7 +622,7 @@ channelMap.put(&quot;severityLevel&quot;, severityLevel);
     .replace(/\/+$/, &apos;&apos;)
     .toLowerCase();
 
-if (requestedPath === &apos;/replay/csv&apos;) {
+if (requestedPath === &apos;/replay/flatfile/csv&apos; || requestedPath === &apos;/replay/flatfile/csv/&apos;) {
 
     logger.info(&apos;[CSV REPLAY] Skipping multipart body parsing&apos;);
 
@@ -806,9 +805,9 @@ if (contextPath === &apos;/healthcheck&apos;) {
 }
 
 // CSV REPLAY
-if (contextPath === &apos;/replay/flatfile/csv&apos;) {
+if (contextPath === &apos;/replay/flatfile/csv&apos; || contextPath === &apos;/replay/flatfile/csv/&apos;) {
 
-    if (httpMethod === &apos;GET&apos;) {
+     if (httpMethod === &apos;POST&apos; || httpMethod === &apos;OPTIONS&apos;) {
         return true;
     }
 
@@ -1412,7 +1411,7 @@ return;</undeployScript>
     <metadata>
       <enabled>true</enabled>
       <lastModified>
-        <time>1797861111338</time>
+        <time>1798450350350</time>
         <timezone>Asia/Kolkata</timezone>
       </lastModified>
       <pruningSettings>
@@ -1425,9 +1424,9 @@ return;</undeployScript>
       <codeTemplateLibrary version="26.9.0">
         <id>66cf0efd-4f83-4c42-8b8e-71a5c57d9b11</id>
         <name>TechBD Functions</name>
-        <revision>1</revision>
+        <revision>2</revision>
         <lastModified>
-          <time>1797251928335</time>
+          <time>1798448239573</time>
           <timezone>Asia/Kolkata</timezone>
         </lastModified>
         <description></description>
@@ -1492,6 +1491,7 @@ return;</undeployScript>
           <string>ab20f626-8de4-4845-8080-0f2c6b80669a</string>
           <string>b028255d-3d33-4562-b1a4-6b81c080013e</string>
           <string>b24d4603-8f5a-4872-89d2-9b474d7ea6db</string>
+          <string>b3d4d97f-6247-4b86-8820-19aba1aa3a01</string>
           <string>b5462351-f38a-4fe0-bd04-f0175f5aacf7</string>
           <string>b93c86f6-8ddf-4d53-8696-4a09d93bfaa7</string>
           <string>bafa98dd-04f2-48ef-babb-4a3bedbcb0ed</string>
@@ -1734,9 +1734,9 @@ function clearXmlCache(cacheKey) {
       <codeTemplateLibrary version="26.9.0">
         <id>d56d125c-b75a-4803-9038-3a65e9bfbbb5</id>
         <name>UuidUtil</name>
-        <revision>1</revision>
+        <revision>2</revision>
         <lastModified>
-          <time>1797251933472</time>
+          <time>1798448239568</time>
           <timezone>Asia/Kolkata</timezone>
         </lastModified>
         <description></description>
@@ -1756,6 +1756,7 @@ function clearXmlCache(cacheKey) {
           <string>94d93cc7-9346-4ed6-81f0-767364a29138</string>
           <string>a581aac5-930d-4a48-b2c3-d3b7e0aebb4f</string>
           <string>a9d46eba-a9b6-436a-af7a-aaf3a9570c42</string>
+          <string>b3d4d97f-6247-4b86-8820-19aba1aa3a01</string>
           <string>b5462351-f38a-4fe0-bd04-f0175f5aacf7</string>
           <string>b93c86f6-8ddf-4d53-8696-4a09d93bfaa7</string>
           <string>cac50f15-1204-495d-a15e-0f341c494171</string>
@@ -1885,10 +1886,10 @@ function generateUuid() {
     </codeTemplateLibraries>
     <channelTags>
       <channelTag>
-        <id>436129d2-a17d-4901-a9c7-34c6daaa65ce</id>
-        <name>0_9_33</name>
+        <id>fa534b54-7e03-404e-a357-f753b45ca418</id>
+        <name>0_9_34</name>
         <channelIds>
-          <string>00340250-ce9b-4d83-a27b-a49a7cb1fa1f</string>
+          <string>b3d4d97f-6247-4b86-8820-19aba1aa3a01</string>
         </channelIds>
         <backgroundColor>
           <red>255</red>
