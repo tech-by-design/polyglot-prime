@@ -79,11 +79,11 @@ public abstract class BaseIgValidationTest {
         // Shinny Packages
         Map<String, Map<String, String>> shinnyPackages = new HashMap<>();
 
-        // Shinny version 1.9.4
+        // Shinny version 2.0.1
         Map<String, String> shinny = new HashMap<>();
         shinny.put("profile-base-url", "http://shinny.org/us/ny/hrsn");
-        shinny.put("package-path", "ig-packages/shin-ny-ig/shinny/v1.9.4");
-        shinny.put("ig-version", "1.9.4");
+        shinny.put("package-path", "ig-packages/shin-ny-ig/shinny/v2.0.1");
+        shinny.put("ig-version", "2.0.1");
         shinnyPackages.put("shinny", shinny);
 
         // Test Shinny version 2.0.1
