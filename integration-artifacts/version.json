@@ -24,9 +24,9 @@
     {
       "type": "FHIR",
       "channel": "FhirBundleReplay.xml",
-      "version": "0.1.6",
-      "editedby": "jewelbonnie",
-      "date": "2026-08-13"
+      "version": "0.1.7",
+      "editedby": "abhiramisanthosh90",
+      "date": "2026-12-28"
     },
     {
       "type": "CCDA",

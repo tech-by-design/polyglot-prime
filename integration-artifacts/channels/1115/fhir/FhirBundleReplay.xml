@@ -1,119 +1,57 @@
-<channel version="26.6.0">
+<channel version="26.9.0">
   <id>fbdd7c10-ab02-4f4e-ae71-25084a4a0020</id>
   <nextMetaDataId>4</nextMetaDataId>
   <name>FhirBundleReplay</name>
-  <description>Version: 0.1.6
-Restored the channel naming conventions to ensure consistency with the standard naming structure.</description>
-  <revision>11</revision>
-  <sourceConnector version="26.6.0">
+  <description>Version: 0.1.7
+Implemented mtls certificate data lake submission.</description>
+  <revision>6</revision>
+  <sourceConnector version="26.9.0">
     <metaDataId>0</metaDataId>
     <name>sourceConnector</name>
-    <properties class="com.mirth.connect.connectors.http.HttpReceiverProperties" version="26.6.0">
+    <properties class="com.mirth.connect.connectors.http.HttpReceiverProperties" version="26.9.0">
       <pluginProperties>
-        <com.mirth.connect.plugins.ssl.SSLSettingsProperties version="26.6.0">
-  <sslEnabled>false</sslEnabled>
-          <mutualTlsEnabled>true</mutualTlsEnabled>
-          <mutualTlsMigrated>true</mutualTlsMigrated>
-          <clientCertValidationEnabled>true</clientCertValidationEnabled>
-          <clientCertOptionalEnabled>false</clientCertOptionalEnabled>
-          <serverCertValidationEnabled>true</serverCertValidationEnabled>
-          <verifyHostname>false</verifyHostname>
-          <keystorePath/>
-          <keystorePassword/>
-          <certAlias/>
-          <certPassword/>
-          <truststorePath/>
-          <truststorePassword/>
-          <tls13>true</tls13>
-          <tls12>true</tls12>
-          <tls11>false</tls11>
-          <keystoreType/>
-          <truststoreType/>
-          <keystoreSettingFromSystem>false</keystoreSettingFromSystem>
-          <keystoreUid/>
-          <myCertificateAlias/>
-          <truststoreSettingFromSystem>false</truststoreSettingFromSystem>
-          <truststoreUid/>
-          <validationMode>pkix</validationMode>
-          <revocationMode>disabled</revocationMode>
-          <softFailIfResponderUnavailable>false</softFailIfResponderUnavailable>
-          <pinnedLeafPins/>
-          <subjectSanFilterPatterns/>
-        </com.mirth.connect.plugins.ssl.SSLSettingsProperties>
-        <com.mirth.connect.plugins.httpauth.NoneHttpAuthProperties version="26.6.0">
+        <com.mirth.connect.plugins.httpauth.NoneHttpAuthProperties version="26.9.0">
   <authType>NONE</authType>
         </com.mirth.connect.plugins.httpauth.NoneHttpAuthProperties>
       </pluginProperties>
-      <listenerConnectorProperties version="26.6.0">
+      <listenerConnectorProperties version="26.9.0">
         <host>0.0.0.0</host>
         <port>9005</port>
       </listenerConnectorProperties>
-      <sourceConnectorProperties version="26.6.0">
+      <sourceConnectorProperties version="26.9.0">
         <responseVariable>finalResponse</responseVariable>
         <respondAfterProcessing>true</respondAfterProcessing>
         <processBatch>false</processBatch>
         <firstResponse>false</firstResponse>
-        <processingThreads>1</processingThreads>
+        <processingThreads>0</processingThreads>
         <resourceIds class="linked-hash-map">
           <entry>
             <string>Default Resource</string>
             <string>[Default Resource]</string>
           </entry>
         </resourceIds>
-        <queueBufferSize>1000</queueBufferSize>
+        <queueBufferSize>0</queueBufferSize>
       </sourceConnectorProperties>
       <xmlBody>false</xmlBody>
       <parseMultipart>false</parseMultipart>
       <includeMetadata>false</includeMetadata>
       <binaryMimeTypes></binaryMimeTypes>
       <binaryMimeTypesRegex>false</binaryMimeTypesRegex>
-      <responseContentType>application/fhir+json</responseContentType>
+      <responseContentType></responseContentType>
       <responseDataTypeBinary>false</responseDataTypeBinary>
-      <responseStatusCode>${status}</responseStatusCode>
-      <responseHeaders class="linked-hash-map">
-        <entry>
-          <string>Access-Control-Allow-Origin</string>
-          <list>
-            <string>${HUB_UI_URL}</string>
-          </list>
-        </entry>
-        <entry>
-          <string>Access-Control-Allow-Methods</string>
-          <list>
-            <string>GET, POST, OPTIONS</string>
-          </list>
-        </entry>
-        <entry>
-          <string>Access-Control-Allow-Headers</string>
-          <list>
-            <string>Content-Type, Authorization, X-TechBD-Base-FHIR-URL, X-TechBD-Tenant-ID, User-Agent, X-TechBD-REMOTE-IP, X-TechBD-Override-Request-URI, X-Correlation-ID, accept, X-TechBD-DataLake-API-URL, X-TechBD-HealthCheck, X-TechBD-Validation-Severity-Level, X-SHIN-NY-IG-Version</string>
-          </list>
-        </entry>
-        <entry>
-          <string>Access-Control-Expose-Headers</string>
-          <list>
-            <string>Location, X-TechBD-Tenant-ID, User-Agent, X-TechBD-REMOTE-IP, X-TechBD-Override-Request-URI,X-Correlation-ID,X-TechBD-HealthCheck</string>
-          </list>
-        </entry>
-      </responseHeaders>
+      <responseStatusCode></responseStatusCode>
+      <responseHeaders class="linked-hash-map"/>
       <responseHeadersVariable></responseHeadersVariable>
       <useResponseHeadersVariable>false</useResponseHeadersVariable>
       <charset>DEFAULT_ENCODING</charset>
-      <contextPath>/</contextPath>
-      <timeout>30000</timeout>
-      <requestHeaderSize>8192</requestHeaderSize>
-      <staticResources>
-        <com.mirth.connect.connectors.http.HttpStaticResource>
-          <contextPath>/healthcheck</contextPath>
-          <resourceType>CUSTOM</resourceType>
-          <value>Ok</value>
-          <contentType>text/plain</contentType>
-        </com.mirth.connect.connectors.http.HttpStaticResource>
-      </staticResources>
+      <contextPath></contextPath>
+      <timeout></timeout>
+      <requestHeaderSize></requestHeaderSize>
+      <staticResources/>
     </properties>
-    <transformer version="26.6.0">
+    <transformer version="26.9.0">
       <elements>
-        <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.6.0">
+        <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.9.0">
           <name>lookup_manager</name>
           <sequenceNumber>0</sequenceNumber>
           <enabled>true</enabled>
@@ -444,7 +382,7 @@ try {
     DONE
 ********************************************/</script>
         </com.mirth.connect.plugins.javascriptstep.JavaScriptStep>
-        <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.6.0">
+        <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.9.0">
           <name>Validate Http request and collect headers</name>
           <sequenceNumber>1</sequenceNumber>
           <enabled>true</enabled>
@@ -584,22 +522,22 @@ logger.info(&quot;[CHANNEL: &quot; + channelName + &quot;] Replay validation suc
       <outboundTemplate encoding="base64"></outboundTemplate>
       <inboundDataType>RAW</inboundDataType>
       <outboundDataType>RAW</outboundDataType>
-      <inboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.6.0">
-        <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.6.0">
+      <inboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+        <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
           <splitType>JavaScript</splitType>
           <batchScript></batchScript>
         </batchProperties>
       </inboundProperties>
-      <outboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.6.0">
-        <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.6.0">
+      <outboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+        <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
           <splitType>JavaScript</splitType>
           <batchScript></batchScript>
         </batchProperties>
       </outboundProperties>
     </transformer>
-    <filter version="26.6.0">
+    <filter version="26.9.0">
       <elements>
-        <com.mirth.connect.plugins.javascriptrule.JavaScriptRule version="26.6.0">
+        <com.mirth.connect.plugins.javascriptrule.JavaScriptRule version="26.9.0">
           <name>Http url and method validation</name>
           <sequenceNumber>0</sequenceNumber>
           <enabled>true</enabled>
@@ -721,12 +659,12 @@ function notFound() {
     <waitForPrevious>true</waitForPrevious>
   </sourceConnector>
   <destinationConnectors>
-    <connector version="26.6.0">
+    <connector version="26.9.0">
       <metaDataId>3</metaDataId>
       <name>dest_datalake</name>
-      <properties class="com.mirth.connect.connectors.js.JavaScriptDispatcherProperties" version="26.6.0">
+      <properties class="com.mirth.connect.connectors.js.JavaScriptDispatcherProperties" version="26.9.0">
         <pluginProperties/>
-        <destinationConnectorProperties version="26.6.0">
+        <destinationConnectorProperties version="26.9.0">
           <queueEnabled>false</queueEnabled>
           <sendFirst>false</sendFirst>
           <retryIntervalMillis>10000</retryIntervalMillis>
@@ -757,8 +695,14 @@ var DriverManager = java.sql.DriverManager;
 var Instant = Packages.java.time.Instant;
 var Duration = Packages.java.time.Duration;
 
-var DefaultHttpClient =
-    Packages.org.apache.http.impl.client.DefaultHttpClient;
+var HttpPost =
+    Packages.org.apache.http.client.methods.HttpPost;
+
+var StringEntity =
+    Packages.org.apache.http.entity.StringEntity;
+
+var EntityUtils =
+    Packages.org.apache.http.util.EntityUtils;
 
 var HttpPost =
     Packages.org.apache.http.client.methods.HttpPost;
@@ -1555,28 +1499,38 @@ function resolveProcessingAgent(tenantId) {
 // SEND TO DATALAKE
 // ============================================================
 
-function sendToDataLake(
-    payload,
-    tenantId
-) {
 
-    var datalakeApiUrl =
-        channelMap.get(&quot;DATALAKE_API_URL&quot;);
+function sendToDataLake(payload, tenantId) {
+
+    // =====================================================
+    // CONFIGURATION
+    // =====================================================
+
+    var datalakeApiUrl = channelMap.get(&quot;DATALAKE_API_URL&quot;);
 
     if (!datalakeApiUrl) {
-
-        datalakeApiUrl =
-            globalMap.get(&quot;datalakeApiUrl&quot;);
+        datalakeApiUrl = globalMap.get(&quot;datalakeApiUrl&quot;);
     }
 
-    var apiKey =
-        channelMap.get(&quot;DATA_LAKE_API_KEY&quot;);
+    var apiKey = globalChannelMap.get(&quot;DATA_LAKE_API_KEY&quot;);
 
     if (!apiKey) {
-
-        apiKey =
-            globalMap.get(&quot;DATA_LAKE_API_KEY&quot;);
+        apiKey = channelMap.get(&quot;DATA_LAKE_API_KEY&quot;);
     }
+
+    if (!apiKey) {
+        apiKey = globalMap.get(&quot;DATA_LAKE_API_KEY&quot;);
+    }
+
+    // =====================================================
+    // mTLS SWITCH
+    // =====================================================
+
+    var mtlsEnabled = String(
+        globalChannelMap.get(&quot;DATALAKE_MTLS_ENABLED&quot;) || &quot;false&quot;
+    ).trim().toLowerCase() === &quot;true&quot;;
+
+    logger.info(&quot;DataLake mTLS enabled: &quot; + mtlsEnabled);
 
     if (!datalakeApiUrl) {
         throw &quot;DATALAKE_API_URL missing&quot;;
@@ -1586,141 +1540,248 @@ function sendToDataLake(
         throw &quot;Tenant ID missing&quot;;
     }
 
-    if (!apiKey) {
+    if (!mtlsEnabled &amp;&amp; !apiKey) {
         throw &quot;DATA_LAKE_API_KEY missing&quot;;
+    }
+
+    if (payload == null || String(payload).trim() === &quot;&quot;) {
+        throw &quot;FHIR payload is empty&quot;;
     }
 
     // =====================================================
     // PROCESSING AGENT
     // =====================================================
 
-    var processingAgent =
-        resolveProcessingAgent(tenantId);
+    var processingAgent = resolveProcessingAgent(tenantId);
 
     var finalUrl =
-        datalakeApiUrl
-        + &quot;?processingAgent=&quot;
-        + processingAgent;
+        datalakeApiUrl +
+        &quot;?processingAgent=&quot; +
+        processingAgent;
 
-    logger.info(
-        &quot;Calling DataLake URL: &quot;
-        + finalUrl
-    );
+    logger.info(&quot;Calling DataLake URL: &quot; + finalUrl);
 
     // =====================================================
-    // HTTP CLIENT
+    // RESPONSE VARIABLES
     // =====================================================
-
-    var client =
-        new DefaultHttpClient();
-
-    var post =
-        new HttpPost(finalUrl);
-
-    // =====================================================
-    // HEADERS
-    // =====================================================
-
-    post.setHeader(
-        &quot;X-TechBD-Tenant-ID&quot;,
-        tenantId
-    );
-
-    post.setHeader(
-        &quot;Content-Type&quot;,
-        &quot;application/fhir+json&quot;
-    );
-
-    post.setHeader(
-        &quot;x-api-key&quot;,
-        apiKey
-    );
-
-    // =====================================================
-    // PAYLOAD
-    // =====================================================
-
-    post.setEntity(
-        new StringEntity(
-            payload,
-            &quot;UTF-8&quot;
-        )
-    );
 
     var statusCode = 500;
-
-    var responseBody = &quot;&quot;;
-
     var statusText = &quot;&quot;;
+    var responseBody = &quot;&quot;;
+    var response = null;
 
     try {
 
-        var response =
-            client.execute(post);
+        if (mtlsEnabled) {
 
-        var statusLine =
-            response.getStatusLine();
+            // =================================================
+            // mTLS - HIGHER ENVIRONMENTS
+            // =================================================
 
-        statusCode =
-            statusLine.getStatusCode();
+            logger.info(&quot;Using mTLS authentication for DataLake&quot;);
 
-        statusText =
-            statusLine.getReasonPhrase();
+            var mtlsKeystoreUid = &quot;nyec-datalake-mtls.JKS&quot;;
+            var mtlsCertAlias =
+                &quot;techbd-datalake (tech-by-design-intermediate-ca)&quot;;
+            var mtlsTruststoreUid = &quot;datalake-outbound-trust.JKS&quot;;
 
-        if (
-            response.getEntity() != null
-        ) {
+            var headers = new java.util.HashMap();
+
+            headers.put(
+                &quot;X-TechBD-Tenant-ID&quot;,
+                String(tenantId)
+            );
+
+            headers.put(
+                &quot;Content-Type&quot;,
+                &quot;application/fhir+json&quot;
+            );
+
+            if (apiKey) {
+                headers.put(&quot;x-api-key&quot;, String(apiKey));
+            }
+
+            // ---------------------------------------------
+            // SSL CONFIGURATION
+            // ---------------------------------------------
+
+            var sslParams = new java.util.HashMap();
+
+            sslParams.put(&quot;truststoreUid&quot;, mtlsTruststoreUid);
+            sslParams.put(&quot;validationMode&quot;, &quot;pkix&quot;);
+            sslParams.put(&quot;revocationMode&quot;, &quot;disabled&quot;);
+            sslParams.put(&quot;softFail&quot;, false);
+            sslParams.put(&quot;hostnameVerify&quot;, true);
+            sslParams.put(&quot;clientCertEnabled&quot;, true);
+            sslParams.put(&quot;keystoreUid&quot;, mtlsKeystoreUid);
+            sslParams.put(&quot;certAlias&quot;, mtlsCertAlias);
+            sslParams.put(&quot;tls13&quot;, true);
+            sslParams.put(&quot;tls12&quot;, true);
+            sslParams.put(&quot;tls11&quot;, false);
+
+            // ---------------------------------------------
+            // HTTP CONFIGURATION
+            // ---------------------------------------------
+
+            var httpParams = new java.util.HashMap();
+
+            httpParams.put(&quot;connectTimeoutMs&quot;, 15000);
+            httpParams.put(&quot;readTimeoutMs&quot;, 30000);
+            httpParams.put(&quot;throwOnHttpError&quot;, false);
+            httpParams.put(&quot;captureHeaders&quot;, false);
+            httpParams.put(&quot;followRedirects&quot;, true);
+
+            // ---------------------------------------------
+            // EXECUTE mTLS REQUEST
+            // ---------------------------------------------
+
+            var mtlsResponse = SSLHelper.httpsPost(
+                finalUrl,
+                String(payload),
+                headers,
+                sslParams,
+                httpParams
+            );
+
+            statusCode = parseInt(
+                String(mtlsResponse.get(&quot;status&quot;)),
+                10
+            );
+
+            statusText = String(mtlsResponse.get(&quot;reason&quot;));
+
+            var mtlsBody = mtlsResponse.get(&quot;body&quot;);
 
             responseBody =
-                EntityUtils.toString(
-                    response.getEntity(),
+                mtlsBody != null
+                    ? String(mtlsBody)
+                    : &quot;&quot;;
+
+        } else {
+
+            // =================================================
+            // API KEY - LOWER ENVIRONMENTS
+            // SHARED POOLED HTTP CLIENT
+            // =================================================
+
+            logger.info(&quot;Using API key authentication for DataLake&quot;);
+
+            var client = globalChannelMap.get(&quot;HTTP_CLIENT&quot;);
+
+            if (client == null) {
+                throw &quot;HTTP_CLIENT is not initialized. Check the channel deploy script.&quot;;
+            }
+
+            var post = new HttpPost(finalUrl);
+
+            post.setHeader(
+                &quot;X-TechBD-Tenant-ID&quot;,
+                String(tenantId)
+            );
+
+            post.setHeader(
+                &quot;Content-Type&quot;,
+                &quot;application/fhir+json&quot;
+            );
+
+            post.setHeader(
+                &quot;x-api-key&quot;,
+                String(apiKey)
+            );
+
+            post.setEntity(
+                new StringEntity(
+                    String(payload),
                     &quot;UTF-8&quot;
+                )
+            );
+
+            // ---------------------------------------------
+            // EXECUTE REQUEST
+            // ---------------------------------------------
+
+            response = client.execute(post);
+
+            var statusLine = response.getStatusLine();
+
+            statusCode = statusLine.getStatusCode();
+            statusText = statusLine.getReasonPhrase();
+
+            if (response.getEntity() != null) {
+
+                responseBody = String(
+                    EntityUtils.toString(
+                        response.getEntity(),
+                        &quot;UTF-8&quot;
+                    )
                 );
+            }
         }
+
+        logger.info(
+            &quot;DataLake Status Code: &quot; + statusCode +
+            &quot; DataLake Status Text: &quot; + statusText +
+            &quot; DataLake Response Body: &quot; + responseBody
+        );
 
     } catch (e) {
 
-        logger.error(
-            &quot;DataLake Call Failed: &quot;
-            + e
-        );
+        logger.error(&quot;DataLake Call Failed: &quot; + e);
 
         var errMsg = &quot;&quot;;
 
         if (e.javaException) {
 
-            errMsg =
-                e.javaException.getMessage();
+            errMsg = e.javaException.getMessage();
 
         } else if (e.message) {
 
-            errMsg =
-                e.message;
+            errMsg = e.message;
 
         } else {
 
-            errMsg =
-                String(e);
+            errMsg = String(e);
         }
 
         if (
-            e.javaException
-            &amp;&amp; e.javaException instanceof
-            java.net.UnknownHostException
+            e.javaException &amp;&amp;
+            e.javaException instanceof java.net.UnknownHostException
         ) {
 
-            var host =
-                String(datalakeApiUrl)
+            var host = String(datalakeApiUrl)
                 .replace(/^https?:\/\//, &apos;&apos;)
                 .split(&quot;/&quot;)[0];
 
-            errMsg =
-                &quot;Failed to resolve &apos;&quot;
-                + host + &quot;&apos;&quot;;
+            errMsg = &quot;Failed to resolve &apos;&quot; + host + &quot;&apos;&quot;;
         }
 
+        logger.error(&quot;DataLake Error Message: &quot; + errMsg);
+
         throw errMsg;
+
+    } finally {
+
+        // ---------------------------------------------
+        // RELEASE HTTP CONNECTION
+        // ---------------------------------------------
+
+        try {
+
+            if (response != null) {
+
+                EntityUtils.consumeQuietly(response.getEntity());
+
+                response.close();
+            }
+
+        } catch (ignore) {
+            logger.warn(&quot;Error releasing DataLake HTTP response: &quot; + ignore);
+        }
     }
+
+    // =====================================================
+    // RETURN RESPONSE
+    // =====================================================
 
     return {
         statusCode: statusCode,
@@ -2121,9 +2182,9 @@ if (bundleCount == 0) {
 }
 </script>
       </properties>
-      <transformer version="26.6.0">
+      <transformer version="26.9.0">
         <elements>
-          <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.6.0">
+          <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.9.0">
             <name>destination_datalake</name>
             <sequenceNumber>0</sequenceNumber>
             <enabled>true</enabled>
@@ -2140,37 +2201,37 @@ logger.info(&quot;DESTINATION ENDS ###&quot;);</script>
         <outboundTemplate encoding="base64"></outboundTemplate>
         <inboundDataType>RAW</inboundDataType>
         <outboundDataType>RAW</outboundDataType>
-        <inboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.6.0">
-          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.6.0">
+        <inboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
             <splitType>JavaScript</splitType>
             <batchScript></batchScript>
           </batchProperties>
         </inboundProperties>
-        <outboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.6.0">
-          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.6.0">
+        <outboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
             <splitType>JavaScript</splitType>
             <batchScript></batchScript>
           </batchProperties>
         </outboundProperties>
       </transformer>
-      <responseTransformer version="26.6.0">
+      <responseTransformer version="26.9.0">
         <elements/>
         <inboundDataType>RAW</inboundDataType>
         <outboundDataType>RAW</outboundDataType>
-        <inboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.6.0">
-          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.6.0">
+        <inboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
             <splitType>JavaScript</splitType>
             <batchScript></batchScript>
           </batchProperties>
         </inboundProperties>
-        <outboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.6.0">
-          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.6.0">
+        <outboundProperties class="com.mirth.connect.plugins.datatypes.raw.RawDataTypeProperties" version="26.9.0">
+          <batchProperties class="com.mirth.connect.plugins.datatypes.raw.RawBatchProperties" version="26.9.0">
             <splitType>JavaScript</splitType>
             <batchScript></batchScript>
           </batchProperties>
         </outboundProperties>
       </responseTransformer>
-      <filter version="26.6.0">
+      <filter version="26.9.0">
         <elements/>
       </filter>
       <transportName>JavaScript Writer</transportName>
@@ -2190,7 +2251,13 @@ logger.info(&quot;DESTINATION ENDS ###&quot;);</script>
 
 ///////////////////////////////////////////////////////////////////////////
 // Access the required header values using getHeader method
+try {
+   
+    globalChannelMap.put(&quot;DATALAKE_MTLS_ENABLED&quot;, LookupHelper.get(&quot;Config&quot;, &quot;DATALAKE_MTLS_ENABLED&quot;));
 
+} catch (e) {
+    logger.error(&quot; Error processing DataLake Mtls Enabled or not: &quot; + e.message);
+}
 
 
 
@@ -2872,7 +2939,7 @@ return;</deployScript>
   <undeployScript>// This script executes once when the channel is undeployed
 // You only have access to the globalMap and globalChannelMap here to persist data
 return;</undeployScript>
-  <properties version="26.6.0">
+  <properties version="26.9.0">
     <clearGlobalChannelMap>true</clearGlobalChannelMap>
     <messageStorageMode>METADATA</messageStorageMode>
     <encryptData>false</encryptData>
@@ -2895,7 +2962,7 @@ return;</undeployScript>
         <mappingName>message_type</mappingName>
       </metaDataColumn>
     </metaDataColumns>
-    <attachmentProperties version="26.6.0">
+    <attachmentProperties version="26.9.0">
       <type>None</type>
       <properties/>
     </attachmentProperties>
@@ -2910,23 +2977,21 @@ return;</undeployScript>
     <metadata>
       <enabled>true</enabled>
       <lastModified>
-        <time>1786595153595</time>
+        <time>1798100029819</time>
         <timezone>Asia/Calcutta</timezone>
       </lastModified>
       <pruningSettings>
         <archiveEnabled>true</archiveEnabled>
         <pruneErroredMessages>false</pruneErroredMessages>
       </pruningSettings>
-      <userId>10</userId>
+      <userId>1</userId>
     </metadata>
     <channelTags>
       <channelTag>
-        <id>68649f46-df5a-4930-b034-11a4f00d1f2d</id>
-        <name>0_1_6</name>
+        <id>43bf01e8-87ac-419f-bef7-23954cd5f1a4</id>
+        <name>0_1_7</name>
         <channelIds>
           <string>fbdd7c10-ab02-4f4e-ae71-25084a4a0020</string>
-          <string>d9d04758-a40e-40ab-a7e8-0a3cc3245144</string>
-          <string>131f08c0-1443-46ab-bcd4-d6366a51c7be</string>
         </channelIds>
         <backgroundColor>
           <red>255</red>
