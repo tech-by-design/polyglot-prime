@@ -2,10 +2,10 @@
   <id>3ab2e65e-b5fd-448d-b879-e42bc1a00203</id>
   <nextMetaDataId>5</nextMetaDataId>
   <name>FhirBundleSubmission</name>
-  <description>Version 0.8.53
+  <description>Version 0.8.54
 Implemented replay of FHIR Bundles to insert the missing natures.
-Added the filter for interacion id to replay.</description>
-  <revision>119</revision>
+Updated FhirBundleSubmission channel to fix issue with Forwarded HTTP Response message.</description>
+  <revision>5</revision>
   <sourceConnector version="26.9.0">
     <metaDataId>0</metaDataId>
     <name>sourceConnector</name>
@@ -2079,8 +2079,11 @@ function replay_forwardToDataLakeAndSave(details, interactionId, tenantName, uri
     var start = Instant.now();
 
     try {
-        channelMap.put(&apos;updatedFhirJson&apos;, details.payload);
-        response = sendToDataLake(details.payload, tenantName);
+        // channelMap.put(&apos;updatedFhirJson&apos;, details.payload);
+        // response = sendToDataLake(details.payload, tenantName);
+        var body = (typeof details.payload === &apos;string&apos;) ? details.payload : JSON.stringify(details.payload);
+        channelMap.put(&apos;updatedFhirJson&apos;, body);
+        response = sendToDataLake(); 
         if (response == null) { throw &quot;No response from DataLake&quot;; }
         try {
             parsedResponse = JSON.parse(response.responseBody);
@@ -3221,7 +3224,7 @@ return;</undeployScript>
     <metadata>
       <enabled>true</enabled>
       <lastModified>
-        <time>1798047322690</time>
+        <time>1798449932203</time>
         <timezone>Asia/Calcutta</timezone>
       </lastModified>
       <pruningSettings>
@@ -3233,8 +3236,8 @@ return;</undeployScript>
     </metadata>
     <channelTags>
       <channelTag>
-        <id>0fca6e74-c354-47a7-bd72-0ca2c85a7e6b</id>
-        <name>0_8_53</name>
+        <id>d27a37a0-eb6d-4001-af94-c57c73c0870a</id>
+        <name>0_8_54</name>
         <channelIds>
           <string>3ab2e65e-b5fd-448d-b879-e42bc1a00203</string>
           <string>f701ba21-58fd-4731-827f-7e2af70c0e52</string>
