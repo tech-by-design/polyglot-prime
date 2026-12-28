@@ -24,7 +24,7 @@
     {
       "type": "FHIR",
       "channel": "FhirBundleReplay.xml",
-      "version": "0.1.7",
+      "version": "0.1.8",
       "editedby": "abhiramisanthosh90",
       "date": "2026-12-28"
     },
