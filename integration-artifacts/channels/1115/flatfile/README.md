@@ -13,7 +13,7 @@ The `FlatFileCsvBundle` channel also supports replaying incomplete CSV submissio
 - **Channel Name**: `FlatFileCsvBundle`
 - **Purpose**: Accept and process CSV files (within ZIP archives), convert them into FHIR Bundles, and support replay of incomplete CSV submissions.
 - **Endpoint**: `POST /flatfile/csv/Bundle` or `POST /flatfile/csv/Bundle/`
-- **Replay Endpoint**: `GET /replay/flatfile/csv` or `GET /replay/flatfile/csv/`
+- **Replay Endpoint**: `POST /replay/flatfile/csv` or `POST /replay/flatfile/csv/`
 - **Port**: `9004`
 - **Host**: `0.0.0.0`
 - **Expected Input**: `multipart/form-data` with ZIP file containing CSV files.
@@ -48,7 +48,7 @@ The `FlatFileCsvBundle` channel also supports replaying incomplete CSV submissio
 #### CSV Replay Support
 
 - **Purpose**: Replay incomplete CSV submissions and recover missing processing natures without requiring the original ZIP file to be uploaded again.
-- **Endpoint**: `GET /replay/flatfile/csv` or `GET /replay/flatfile/csv/`
+- **Endpoint**: `POST /replay/flatfile/csv` or `POST /replay/flatfile/csv/`
 - **Port**: `9004`
 - **Expected Input**: HTTP headers only. No request body, Content-Type header or multipart file upload is required.
 - **Required Headers**:
@@ -163,7 +163,7 @@ The replay API returns a JSON response containing:
 |--------|--------------------|----------------------------|
 | **Channel Name** | FlatFileCsvBundle | FlatFileCsvBundleValidate |
 | **Port** | 9004 | 9005 |
-| **HTTP Method** | POST (Submission), GET (Replay) | POST |
+| **HTTP Method** | POST (Submission), POST (Replay) | POST |
 | **Context Paths** | `/`, `/healthcheck`, `/flatfile/csv/Bundle`, `/replay/flatfile/csv` | `/`, `/healthcheck`, `/flatfile/csv/Bundle/$validate` |
 | **Required Headers** | Submission: X-TechBD-Tenant-ID, Content-Type; Replay: X-TechBD-StartDate, X-TechBD-EndDate | X-TechBD-Tenant-ID, Content-Type |
 | **Optional Headers** | Submission: X-TechBD-DataLake-API-URL, X-TechBD-BL-BaseURL, X-TechBD-Base-FHIR-URL, X-TechBD-Validation-Severity-Level; Replay: X-TechBD-Tenant-ID, X-TechBD-Interaction-ID | X-TechBD-Validation-Severity-Level |
@@ -193,7 +193,7 @@ The replay API returns a JSON response containing:
 
 ### Replay Security Considerations
 
-- The CSV replay endpoint performs recovery operations that may modify database records despite using the GET method.
+- The CSV replay endpoint performs recovery operations that may modify database records using the POST method.
 - Access to the replay endpoint should be restricted to authorized users or services.
 - Requests without tenant or interaction ID filters may process multiple incomplete submissions within the supplied date range.
 - Replay requests should not be cached, prefetched or automatically retried by clients or intermediaries.
@@ -274,7 +274,7 @@ An HTTP 200 response does not necessarily indicate that all missing natures have
 - **Root (`/`)**: Returns channel information and available endpoints
 - **Health Check (`/healthcheck`)**: Returns service health status
 - **Main Endpoint (`/flatfile/csv/Bundle`)**: Processes CSV bundles using the POST method
-- **Replay Endpoint (`/replay/flatfile/csv`)**: Replays incomplete CSV submissions using the GET method with a date range and optional tenant and interaction ID filters
+- **Replay Endpoint (`/replay/flatfile/csv`)**: Replays incomplete CSV submissions using the POST method with a date range and optional tenant and interaction ID filters
 
 ### FlatFileCsvBundleValidate Endpoints
 
@@ -347,7 +347,7 @@ curl -X POST http://localhost:9005/flatfile/csv/Bundle/\$validate \
 Replay incomplete CSV submissions within the specified date range.
 
 ```bash
-curl -X GET http://localhost:9004/replay/flatfile/csv \
+curl -X POST http://localhost:9004/replay/flatfile/csv \
   -H "X-TechBD-StartDate: 2026-12-01" \
   -H "X-TechBD-EndDate: 2026-12-21"
 ```
@@ -357,7 +357,7 @@ curl -X GET http://localhost:9004/replay/flatfile/csv \
 Replay incomplete CSV submissions for a specific tenant within the specified date range.
 
 ```bash
-curl -X GET http://localhost:9004/replay/flatfile/csv \
+curl -X POST http://localhost:9004/replay/flatfile/csv \
   -H "X-TechBD-StartDate: 2026-12-01" \
   -H "X-TechBD-EndDate: 2026-12-21" \
   -H "X-TechBD-Tenant-ID: <tenant-uuid>"
@@ -368,7 +368,7 @@ curl -X GET http://localhost:9004/replay/flatfile/csv \
 Replay an individual incomplete bundle using its FHIR hub interaction ID.
 
 ```bash
-curl -X GET http://localhost:9004/replay/flatfile/csv \
+curl -X POST http://localhost:9004/replay/flatfile/csv \
   -H "X-TechBD-StartDate: 2026-12-01" \
   -H "X-TechBD-EndDate: 2026-12-21" \
   -H "X-TechBD-Tenant-ID: <tenant-uuid>" \
