@@ -2,9 +2,9 @@
   <id>fbdd7c10-ab02-4f4e-ae71-25084a4a0020</id>
   <nextMetaDataId>4</nextMetaDataId>
   <name>FhirBundleReplay</name>
-  <description>Version: 0.1.7
+  <description>Version: 0.1.8
 Implemented mtls certificate data lake submission.</description>
-  <revision>6</revision>
+  <revision>11</revision>
   <sourceConnector version="26.9.0">
     <metaDataId>0</metaDataId>
     <name>sourceConnector</name>
@@ -23,31 +23,63 @@ Implemented mtls certificate data lake submission.</description>
         <respondAfterProcessing>true</respondAfterProcessing>
         <processBatch>false</processBatch>
         <firstResponse>false</firstResponse>
-        <processingThreads>0</processingThreads>
+        <processingThreads>1</processingThreads>
         <resourceIds class="linked-hash-map">
           <entry>
             <string>Default Resource</string>
             <string>[Default Resource]</string>
           </entry>
         </resourceIds>
-        <queueBufferSize>0</queueBufferSize>
+        <queueBufferSize>1000</queueBufferSize>
       </sourceConnectorProperties>
       <xmlBody>false</xmlBody>
       <parseMultipart>false</parseMultipart>
       <includeMetadata>false</includeMetadata>
       <binaryMimeTypes></binaryMimeTypes>
       <binaryMimeTypesRegex>false</binaryMimeTypesRegex>
-      <responseContentType></responseContentType>
+      <responseContentType>application/fhir+json</responseContentType>
       <responseDataTypeBinary>false</responseDataTypeBinary>
-      <responseStatusCode></responseStatusCode>
-      <responseHeaders class="linked-hash-map"/>
+      <responseStatusCode>${status}</responseStatusCode>
+      <responseHeaders class="linked-hash-map">
+        <entry>
+          <string>Access-Control-Allow-Origin</string>
+          <list>
+            <string>${HUB_UI_URL}</string>
+          </list>
+        </entry>
+        <entry>
+          <string>Access-Control-Allow-Methods</string>
+          <list>
+            <string>GET, POST, OPTIONS</string>
+          </list>
+        </entry>
+        <entry>
+          <string>Access-Control-Allow-Headers</string>
+          <list>
+            <string>Content-Type, Authorization, X-TechBD-Base-FHIR-URL, X-TechBD-Tenant-ID, User-Agent, X-TechBD-REMOTE-IP, X-TechBD-Override-Request-URI, X-Correlation-ID, accept, X-TechBD-DataLake-API-URL, X-TechBD-HealthCheck, X-TechBD-Validation-Severity-Level, X-SHIN-NY-IG-Version</string>
+          </list>
+        </entry>
+        <entry>
+          <string>Access-Control-Expose-Headers</string>
+          <list>
+            <string>Location, X-TechBD-Tenant-ID, User-Agent, X-TechBD-REMOTE-IP, X-TechBD-Override-Request-URI,X-Correlation-ID,X-TechBD-HealthCheck</string>
+          </list>
+        </entry>
+      </responseHeaders>
       <responseHeadersVariable></responseHeadersVariable>
       <useResponseHeadersVariable>false</useResponseHeadersVariable>
       <charset>DEFAULT_ENCODING</charset>
-      <contextPath></contextPath>
-      <timeout></timeout>
-      <requestHeaderSize></requestHeaderSize>
-      <staticResources/>
+      <contextPath>/</contextPath>
+      <timeout>30000</timeout>
+      <requestHeaderSize>8192</requestHeaderSize>
+      <staticResources>
+        <com.mirth.connect.connectors.http.HttpStaticResource>
+          <contextPath>/healthcheck</contextPath>
+          <resourceType>CUSTOM</resourceType>
+          <value>Ok</value>
+          <contentType>text/plain</contentType>
+        </com.mirth.connect.connectors.http.HttpStaticResource>
+      </staticResources>
     </properties>
     <transformer version="26.9.0">
       <elements>
@@ -2251,13 +2283,7 @@ logger.info(&quot;DESTINATION ENDS ###&quot;);</script>
 
 ///////////////////////////////////////////////////////////////////////////
 // Access the required header values using getHeader method
-try {
-   
-    globalChannelMap.put(&quot;DATALAKE_MTLS_ENABLED&quot;, LookupHelper.get(&quot;Config&quot;, &quot;DATALAKE_MTLS_ENABLED&quot;));
 
-} catch (e) {
-    logger.error(&quot; Error processing DataLake Mtls Enabled or not: &quot; + e.message);
-}
 
 
 
@@ -2977,7 +3003,7 @@ return;</undeployScript>
     <metadata>
       <enabled>true</enabled>
       <lastModified>
-        <time>1798100029819</time>
+        <time>1798459199681</time>
         <timezone>Asia/Calcutta</timezone>
       </lastModified>
       <pruningSettings>
@@ -2988,8 +3014,8 @@ return;</undeployScript>
     </metadata>
     <channelTags>
       <channelTag>
-        <id>43bf01e8-87ac-419f-bef7-23954cd5f1a4</id>
-        <name>0_1_7</name>
+        <id>bf6695da-5a90-4e02-bab9-2312792e3eb2</id>
+        <name>0_1_8</name>
         <channelIds>
           <string>fbdd7c10-ab02-4f4e-ae71-25084a4a0020</string>
         </channelIds>
