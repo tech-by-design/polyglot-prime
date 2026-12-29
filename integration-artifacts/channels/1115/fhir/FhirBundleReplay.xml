@@ -2,9 +2,9 @@
   <id>fbdd7c10-ab02-4f4e-ae71-25084a4a0020</id>
   <nextMetaDataId>4</nextMetaDataId>
   <name>FhirBundleReplay</name>
-  <description>Version: 0.1.8
-Implemented mtls certificate data lake submission.</description>
-  <revision>15</revision>
+  <description>Version: 0.1.9
+Http client implementation and removed deprecated default client.</description>
+  <revision>19</revision>
   <sourceConnector version="26.9.0">
     <metaDataId>0</metaDataId>
     <name>sourceConnector</name>
@@ -2293,6 +2293,25 @@ try {
 }
 
 
+var cm = new Packages.org.apache.http.impl.conn.PoolingHttpClientConnectionManager();
+cm.setMaxTotal(10);
+cm.setDefaultMaxPerRoute(10);
+
+var rc = Packages.org.apache.http.client.config.RequestConfig.custom()
+    .setConnectTimeout(15000)
+    .setSocketTimeout(30000)
+    .setConnectionRequestTimeout(5000)
+    .build();
+
+var oldClient = globalChannelMap.get(&quot;HTTP_CLIENT&quot;);
+if (oldClient != null) { try { oldClient.close(); } catch (e) {} }   // redeploy safety
+
+globalChannelMap.put(&quot;HTTP_CLIENT&quot;,
+    Packages.org.apache.http.impl.client.HttpClients.custom()
+        .setConnectionManager(cm)
+        .setDefaultRequestConfig(rc)
+        .build());
+
 var requestedPath = sourceMap.get(&apos;contextPath&apos;);
 
 
@@ -2970,6 +2989,20 @@ globalMap.put(&apos;getQueryParam&apos;, getQueryParam);
 return;</deployScript>
   <undeployScript>// This script executes once when the channel is undeployed
 // You only have access to the globalMap and globalChannelMap here to persist data
+
+var httpClient = globalChannelMap.get(&quot;HTTP_CLIENT&quot;);
+
+if (httpClient != null) {
+    try {
+        httpClient.close();
+        globalChannelMap.remove(&quot;HTTP_CLIENT&quot;);
+
+        logger.info(&quot;[FHIR REPLAY] HTTP client closed successfully&quot;);
+
+    } catch (e) {
+        logger.error(&quot;[FHIR REPLAY] HTTP client shutdown failed: &quot; + e);
+    }
+}
 return;</undeployScript>
   <properties version="26.9.0">
     <clearGlobalChannelMap>true</clearGlobalChannelMap>
@@ -3009,7 +3042,7 @@ return;</undeployScript>
     <metadata>
       <enabled>true</enabled>
       <lastModified>
-        <time>1798459942395</time>
+        <time>1798529969187</time>
         <timezone>Asia/Calcutta</timezone>
       </lastModified>
       <pruningSettings>
@@ -3020,8 +3053,8 @@ return;</undeployScript>
     </metadata>
     <channelTags>
       <channelTag>
-        <id>bf6695da-5a90-4e02-bab9-2312792e3eb2</id>
-        <name>0_1_8</name>
+        <id>ef68a0f3-750c-4be5-b069-1221f4b77f33</id>
+        <name>0_1_9</name>
         <channelIds>
           <string>fbdd7c10-ab02-4f4e-ae71-25084a4a0020</string>
         </channelIds>
