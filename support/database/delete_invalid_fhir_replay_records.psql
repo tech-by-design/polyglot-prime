@@ -1,0 +1,113 @@
+/* 1. To get the invalid FHIR replay records due to incorrect QE name */
+SELECT
+    fhir.hub_interaction_id,
+    fhir.bundle_id,
+    fhir.uri,
+    fhir.tenant_name,
+    orig.tenant_name AS original_tenant_name,
+    fhir.created_at,
+    fhir.replay_on,
+    fhir.nature,
+    fhir.from_state,
+    fhir.to_state,
+    fhir.ig_version
+FROM techbd_udi_ingress.sat_interaction_fhir_request fhir
+LEFT JOIN LATERAL (
+    SELECT o.tenant_name
+    FROM techbd_udi_ingress.sat_interaction_fhir_request o
+    WHERE o.hub_interaction_id = fhir.hub_interaction_id
+      AND o.nature = 'Original FHIR Payload'
+    ORDER BY o.created_at
+    LIMIT 1
+) orig ON TRUE
+WHERE fhir.hub_interaction_id IS NOT NULL
+  AND fhir.nature IN (
+      'Forwarded HTTP Request Replay',
+      'Forwarded HTTP Response Replay',
+      'Forwarded HTTP Response Replay Error'
+  )
+  AND LOWER(fhir.tenant_name) = 'application/json'
+  AND (
+      (fhir.created_at >= DATE '2026-12-21' AND fhir.created_at < DATE '2026-12-22')
+      OR
+      (fhir.replay_on >= DATE '2026-12-21' AND fhir.replay_on < DATE '2026-12-22')
+  )
+ORDER BY fhir.hub_interaction_id, fhir.created_at;
+
+
+
+
+
+/* 2. Create procedure to delete the invalid FHIR replay records due to incorrect QE name*/
+CREATE OR REPLACE PROCEDURE techbd_udi_ingress.delete_invalid_fhir_replay_records()
+LANGUAGE plpgsql
+AS $procedure$
+DECLARE
+    v_fhir_deleted_count BIGINT := 0;
+    v_http_deleted_count BIGINT := 0;
+BEGIN
+
+    RAISE NOTICE 'Starting FHIR and HTTP replay record cleanup...';
+
+    -- 1. Delete invalid FHIR replay records
+    DELETE FROM techbd_udi_ingress.sat_interaction_fhir_request fhir
+    WHERE fhir.hub_interaction_id IS NOT NULL
+      AND fhir.nature IN (
+          'Forwarded HTTP Request Replay',
+          'Forwarded HTTP Response Replay',
+          'Forwarded HTTP Response Replay Error'
+      )
+      AND LOWER(fhir.tenant_name) = 'application/json'
+      AND (
+          (
+              fhir.created_at >= '2026-12-21'::date
+              AND fhir.created_at < '2026-12-22'::date
+          )
+          OR
+          (
+              fhir.replay_on >= '2026-12-21'::date
+              AND fhir.replay_on < '2026-12-22'::date
+          )
+      );
+
+    GET DIAGNOSTICS v_fhir_deleted_count = ROW_COUNT;
+
+    -- 2. Delete invalid HTTP replay records
+    DELETE FROM techbd_udi_ingress.sat_interaction_http_request http
+    WHERE http.hub_interaction_id IS NOT NULL
+      AND http.nature ->> 'nature' IN (
+          'Forwarded HTTP Request Replay',
+          'Forwarded HTTP Response Replay',
+          'Forwarded HTTP Response Replay Error'
+      )
+      AND LOWER(http.nature ->> 'tenant_id') = 'application/json'
+      AND http.created_at >= '2026-12-21'::date
+      AND http.created_at < '2026-12-22'::date;
+
+    GET DIAGNOSTICS v_http_deleted_count = ROW_COUNT;
+
+    -- 3. Total deletion summary
+    RAISE NOTICE '------------------------------------';
+    RAISE NOTICE 'FHIR records deleted: %', v_fhir_deleted_count;
+    RAISE NOTICE 'HTTP records deleted: %', v_http_deleted_count;
+    RAISE NOTICE 'Total records deleted: %', v_fhir_deleted_count + v_http_deleted_count;
+    RAISE NOTICE '------------------------------------';
+
+	DELETE FROM techbd_udi_ingress.tenants WHERE LOWER(tenant_name) = 'application/json';
+
+    -- Commit the deletions together
+    COMMIT;
+
+    RAISE NOTICE 'FHIR and HTTP replay cleanup completed successfully.';
+
+END;
+$procedure$;
+
+
+
+
+
+
+
+/* 3. Run the procedure to delete the invalid FHIR replay records due to incorrect QE name*/
+CALL techbd_udi_ingress.delete_invalid_fhir_replay_records();
