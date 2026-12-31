@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Version : 0.1.18 -->
+<!-- Version : 0.1.20 -->
 <xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="1.0"
                 xmlns:ccda="urn:hl7-org:v3"
                 xmlns:fhir="http://hl7.org/fhir"
@@ -498,7 +498,7 @@
         <xsl:if test="$genderIdentityEntry">
           <xsl:if test="ccda:patient/ccda:raceCode or ccda:patient/ccda:ethnicGroupCode/@code or string($birthSexEntry)">,</xsl:if>
           {
-              "url" : "<xsl:value-of select='$baseFhirUrl'/>/StructureDefinition/shinny-gender-identity",
+              "url" : "http://hl7.org/fhir/us/core/StructureDefinition/us-core-genderIdentity",
               "valueCodeableConcept" : {
                 "coding" : [ {
                   "code" : "<xsl:choose>
@@ -570,7 +570,7 @@
               }],
               "text": "Social Security Number"
             },
-            "system": "http://www.ssa.gov/",
+            "system": "http://hl7.org/fhir/sid/us-ssn",
             "value": "<xsl:value-of select="$ssnId"/>"
           }<xsl:if test="$mrnId">,</xsl:if>
         </xsl:if>
@@ -590,7 +590,7 @@
             "value": "<xsl:value-of select="$mrnId"/>"
             <xsl:if test="string($organizationResourceId)">
               , "assigner": {
-                "reference": "Organization/<xsl:value-of select="$organizationResourceId"/>"
+                "reference": "<xsl:value-of select='$baseFhirUrl'/>/Organization/<xsl:value-of select="$organizationResourceId"/>"
               }
             </xsl:if>
           }
@@ -688,15 +688,18 @@
               ],
               "text": "<xsl:value-of select="$encounterTypeDisplay"/>"
             }
-          ],
+          ]
         </xsl:if>
-        "class": {
+
+        <!-- "class": {
           "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
           "code": "<xsl:value-of select="ccda:code/@code"/>",
           "display": "<xsl:value-of select="ccda:code/@displayName"/>"
-        },
-        "subject" : {
-          "reference" : "Patient/<xsl:value-of select='$patientResourceId'/>",
+        }, -->
+        <xsl:call-template name="GetEncounterClass"/>
+
+        , "subject" : {
+          "reference" : "<xsl:value-of select='$baseFhirUrl'/>/Patient/<xsl:value-of select='$patientResourceId'/>",
           "display" : "<xsl:value-of select="$patientResourceName"/>"
         }
         <xsl:choose>
@@ -772,7 +775,7 @@
             {
                 "location": {
                     <xsl:if test="string($locationResourceId)">
-                      "reference": "Location/<xsl:value-of select="$locationResourceId"/>"
+                      "reference": "<xsl:value-of select='$baseFhirUrl'/>/Location/<xsl:value-of select="$locationResourceId"/>"
                       <xsl:if test="normalize-space($locationDisplayRaw)">,</xsl:if>
                     </xsl:if>
                     <xsl:if test="normalize-space($locationDisplayRaw)">
@@ -787,7 +790,7 @@
         <!-- <xsl:if test="string(ccda:location/ccda:healthCareFacility/ccda:serviceProviderOrganization/ccda:id/@extension) or string(ccda:location/ccda:healthCareFacility/ccda:serviceProviderOrganization/ccda:name)">
         , "serviceProvider": {
             <xsl:if test="string(ccda:location/ccda:healthCareFacility/ccda:serviceProviderOrganization/ccda:id/@extension)"> 
-              "reference": "Organization/<xsl:value-of select="ccda:location/ccda:healthCareFacility/ccda:serviceProviderOrganization/ccda:id/@extension"/>",
+              "reference": "<xsl:value-of select='$baseFhirUrl'/>/Organization/<xsl:value-of select="ccda:location/ccda:healthCareFacility/ccda:serviceProviderOrganization/ccda:id/@extension"/>",
             </xsl:if>
             "display": "<xsl:value-of select="ccda:location/ccda:healthCareFacility/ccda:serviceProviderOrganization/ccda:name"/>"
         }
@@ -837,15 +840,18 @@
               ],
               "text": "<xsl:value-of select="$encounterTypeDisplay"/>"
             }
-          ],
+          ]
         </xsl:if>
-        "class": {
+
+        <!-- "class": {
           "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
           "code": "<xsl:value-of select="ccda:code/@code"/>",
           "display": "<xsl:value-of select="ccda:code/@displayName"/>"
-        },
-        "subject" : {
-          "reference" : "Patient/<xsl:value-of select='$patientResourceId'/>",
+        }, -->
+        <xsl:call-template name="GetEncounterClass"/>
+
+        , "subject" : {
+          "reference" : "<xsl:value-of select='$baseFhirUrl'/>/Patient/<xsl:value-of select='$patientResourceId'/>",
           "display" : "<xsl:value-of select="$patientResourceName"/>"
         }
         <xsl:choose>
@@ -921,7 +927,7 @@
             {
                 "location": {
                     <xsl:if test="string($locationResourceId)"> 
-                      "reference": "Location/<xsl:value-of select="$locationResourceId"/>"
+                      "reference": "<xsl:value-of select='$baseFhirUrl'/>/Location/<xsl:value-of select="$locationResourceId"/>"
                       <xsl:if test="normalize-space($locationDisplayRaw)">,</xsl:if>
                     </xsl:if>
                     <xsl:if test="normalize-space($locationDisplayRaw)">
@@ -937,7 +943,7 @@
         <!-- <xsl:if test="string(ccda:location/ccda:healthCareFacility/ccda:serviceProviderOrganization/ccda:id/@extension) or string(ccda:location/ccda:healthCareFacility/ccda:serviceProviderOrganization/ccda:name)">
         , "serviceProvider": {
             <xsl:if test="string(ccda:location/ccda:healthCareFacility/ccda:serviceProviderOrganization/ccda:id/@extension)"> 
-              "reference": "Organization/<xsl:value-of select="ccda:location/ccda:healthCareFacility/ccda:serviceProviderOrganization/ccda:id/@extension"/>",
+              "reference": "<xsl:value-of select='$baseFhirUrl'/>/Organization/<xsl:value-of select="ccda:location/ccda:healthCareFacility/ccda:serviceProviderOrganization/ccda:id/@extension"/>",
             </xsl:if>
             "display": "<xsl:value-of select="ccda:location/ccda:healthCareFacility/ccda:serviceProviderOrganization/ccda:name"/>"
         }
@@ -1012,10 +1018,10 @@
                             </xsl:choose>"
         </xsl:if>
         , "patient" : {
-            "reference" : "Patient/<xsl:value-of select='$patientResourceId'/>"
+            "reference" : "<xsl:value-of select='$baseFhirUrl'/>/Patient/<xsl:value-of select='$patientResourceId'/>"
         }
         , "organization" : [{
-          "reference" : "Organization/<xsl:value-of select='$organizationResourceId'/>"
+          "reference" : "<xsl:value-of select='$baseFhirUrl'/>/Organization/<xsl:value-of select='$organizationResourceId'/>"
         }]
         , "provision" : {
               "type" : "<xsl:choose>
@@ -1024,7 +1030,7 @@
                         </xsl:choose>"
         }
         , "policy" : [{
-            "authority" : "urn:uuid:d1eaac1a-22b7-4bb6-9c62-cc95d6fdf1a5"
+            "authority" : "http://www.scn.ny.gov/"
           }]
         , "sourceAttachment" : {
           "contentType" : "application/pdf",
@@ -1267,7 +1273,7 @@
               </xsl:otherwise>
           </xsl:choose>
           "subject": {
-            "reference": "Patient/<xsl:value-of select='$patientResourceId'/>",
+            "reference": "<xsl:value-of select='$baseFhirUrl'/>/Patient/<xsl:value-of select='$patientResourceId'/>",
             "display" : "<xsl:value-of select="$patientResourceName"/>"
           }
           <xsl:if test="ccda:effectiveTime/@value or $encounterEffectiveTimeValue or $currentTimestamp">
@@ -1578,8 +1584,9 @@
                 </xsl:choose>
                 {
                   "coding": [{
-                      "system": "http://terminology.hl7.org/CodeSystem/observation-category",
-                      "code": "social-history"
+                      "system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-category",
+                      "code": "sdoh",
+                      "display": "SDOH"
                   }]
                 },
                 {
@@ -1680,7 +1687,7 @@
                   <xsl:if test="exsl:node-set($derivedRefs)/ref">
                     "derivedFrom": [
                       <xsl:for-each select="exsl:node-set($derivedRefs)/ref">
-                        { "reference": "Observation/<xsl:value-of select='normalize-space(.)'/>" }<xsl:if test="position() != last()">,</xsl:if>
+                        { "reference": "<xsl:value-of select='$baseFhirUrl'/>/Observation/<xsl:value-of select='normalize-space(.)'/>" }<xsl:if test="position() != last()">,</xsl:if>
                       </xsl:for-each>
                     ],
                   </xsl:if>
@@ -1706,18 +1713,18 @@
                 </xsl:when>
               </xsl:choose>
               "subject": {
-                "reference": "Patient/<xsl:value-of select='$patientResourceId'/>",
+                "reference": "<xsl:value-of select='$baseFhirUrl'/>/Patient/<xsl:value-of select='$patientResourceId'/>",
                 "display": "<xsl:value-of select='$patientResourceName'/>"
               }
               <xsl:if test="normalize-space($encounterResourceId) != '' and $encounterResourceId != 'null'">
               , "encounter": {
-                  "reference": "Encounter/<xsl:value-of select='$encounterResourceId'/>"
+                  "reference": "<xsl:value-of select='$baseFhirUrl'/>/Encounter/<xsl:value-of select='$encounterResourceId'/>"
                 }
               </xsl:if>
               , "effectiveDateTime": "<xsl:value-of select='$observationEffectiveTime'/>"
               <xsl:if test="string($organizationResourceId)">
               , "performer": [{
-                            "reference": "Organization/<xsl:value-of select='$organizationResourceId'/>"
+                            "reference": "<xsl:value-of select='$baseFhirUrl'/>/Organization/<xsl:value-of select='$organizationResourceId'/>"
                         }]
               </xsl:if>
             },
@@ -1899,12 +1906,12 @@
             ]
           },
           "subject": {
-            "reference": "Patient/<xsl:value-of select='$patientResourceId'/>",
+            "reference": "<xsl:value-of select='$baseFhirUrl'/>/Patient/<xsl:value-of select='$patientResourceId'/>",
             "display": "<xsl:value-of select='$patientResourceName'/>"
           },
           <xsl:if test="normalize-space($encounterResourceId) != '' and $encounterResourceId != 'null'">
             "encounter": {
-              "reference": "Encounter/<xsl:value-of select='$encounterResourceId'/>"
+              "reference": "<xsl:value-of select='$baseFhirUrl'/>/Encounter/<xsl:value-of select='$encounterResourceId'/>"
             },
           </xsl:if>
           <!-- most recent date of the emitted observations; else the script's latestEffectiveTime,
@@ -1940,7 +1947,7 @@
           "issued": "<xsl:value-of select='$currentTimestamp'/>",
           <xsl:if test="string($organizationResourceId)">
             "performer": [{
-              "reference": "Organization/<xsl:value-of select='$organizationResourceId'/>"
+              "reference": "<xsl:value-of select='$baseFhirUrl'/>/Organization/<xsl:value-of select='$organizationResourceId'/>"
             }],
           </xsl:if>
           "category": [
@@ -1949,8 +1956,9 @@
             },
             {
               "coding": [{
-                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
-                "code": "social-history"
+                "system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-category",
+                "code": "sdoh",
+                "display": "SDOH"
               }]
             },
             {
@@ -1962,7 +1970,7 @@
           ]
           , "hasMember": [
             <xsl:for-each select="exsl:node-set($winners)/w">
-              { "reference": "Observation/<xsl:value-of select='normalize-space(ref)'/>" }<xsl:if test="position() != last()">,</xsl:if>
+              { "reference": "<xsl:value-of select='$baseFhirUrl'/>/Observation/<xsl:value-of select='normalize-space(ref)'/>" }<xsl:if test="position() != last()">,</xsl:if>
             </xsl:for-each>
           ]
         },
