@@ -19,6 +19,7 @@ BEGIN
                     AND (p_hub_interaction_id IS NULL OR hub_interaction_id = p_hub_interaction_id)
                     AND (p_start_date IS NULL OR created_at >= p_start_date::date)
                     AND (p_end_date   IS NULL OR created_at <  p_end_date::date + INTERVAL '1 day')
+					AND nature = 'Original FHIR Payload'
             ),
             bundle_summary AS (
                 SELECT
@@ -884,80 +885,15 @@ DECLARE
     v_disposition_entry   		jsonb;   -- bundle entry built from the disposition payload
     v_disposition_action  		text;
 BEGIN
-    /* -- Get p_payload as 
-				-> for 'Original FHIR Payload' - payload from 'Forward HTTP Request' with the same hub_interaction_id after removing the "techByDesignDisposition" resource
-						{
-					      "resource": {
-					        "issue": [
-					          {
-					            "code": "informational",
-					            "severity": "information",
-					            "diagnostics": "Validation successful. No issues found at or above severity level: error"
-					          }
-					        ],
-					        "resourceType": "OperationOutcome",
-					        "techByDesignDisposition": [
-					          {
-					            "action": "accept"
-					          }
-					        ]
-					      }
-					    }
-				-> for 'techByDesignDisposition' - payload from 'Original FHIR Payload' with the same hub_interaction_id
-				-> for 'Forward HTTP Request' - payload from 'Original FHIR Payload' with the same hub_interaction_id after adding the the resourceType "OperationOutcome" from the payload of 'techByDesignDisposition' nature
-					{
-					  "id": "AHCHRSNScreeningResponseExample",
-					  "meta": {
-					    "profile": [
-					      "http://test.shinny.org/us/ny/hrsn/StructureDefinition/SHINNYBundleProfile"
-					    ],
-					    "lastUpdated": "2024-02-23T00:00:00Z"
-					  },
-					  "type": "transaction",
-					  "entry": [ {},{}.. ,
-							    {
-							      "resource": {
-							        "issue": [
-							          {
-							            "code": "informational",
-							            "severity": "information",
-							            "diagnostics": "Validation successful. No issues found at or above severity level: error"
-							          }
-							        ],
-							        "resourceType": "OperationOutcome",
-							        "techByDesignDisposition": [
-							          {
-							            "action": "accept"
-							          }
-							        ]
-							      }
-							    }
-							  ],
-					  "timestamp": "2024-02-03T00:00:00Z",
-					  "resourceType": "Bundle"
-					}
-
-       -- Insert the nature "Forward HTTP Request", only if the 'techbd_disposition_action' field value of 'techByDesignDisposition' nature of that interaction is not 'discard'. Get the 'techbd_disposition_action' from the sat_interaction_fhir_request table with nature = 'techByDesignDisposition' for a hub_interaction_id.
-       -- Return jsonb should have the following format:
-            {
-              "uri": "/Bundle",
-              "tenant_id": "3af5ec3f-6823-49cf-ac4a-f709964f3cac",
-              "source_type": "FHIR",
-              "hub_interaction_id": "01a11b2b-a9d7-71f8-acf2-6fc438108e64",
-              "forwarded_request": true,
-			  "forwarded_payload": forwarded_payload
-            }
-    */
-
     -- ---------- validation ----------
     IF p_hub_interaction_id IS NULL OR btrim(p_hub_interaction_id) = '' THEN
         RAISE EXCEPTION 'p_hub_interaction_id is missing';
     END IF;
-
+	RAISE notice 'p_nature : %', p_nature;
     CASE p_nature
 
         -- Original FHIR Payload is missing: recover it from the existing "Forward HTTP Request" row
-        WHEN 'Original FHIR Payload' THEN
+        WHEN 'Original FHIR Payload' THEN			
 			CASE p_source_type
 				WHEN 'FHIR' THEN
 		            SELECT f.tenant_id::text, f.tenant_name::text, f.uri, f.payload, f.source_type,
@@ -966,7 +902,7 @@ BEGIN
 		                   v_source_hub_interaction_id, v_group_hub_interaction_id
 		              FROM techbd_udi_ingress.sat_interaction_fhir_request f
 		             WHERE f.hub_interaction_id = p_hub_interaction_id
-		               AND f.nature = 'Forward HTTP Request'
+		               AND (f.nature = 'Forward HTTP Request' OR f.nature = 'Original FHIR Payload')
 		             ORDER BY f.created_at ASC
 		             LIMIT 1;
 		
@@ -1048,56 +984,34 @@ BEGIN
 
         -- Forward HTTP Request = Original payload + OperationOutcome entry (only if the disposition action is not 'discard')
         WHEN 'Forward HTTP Request' THEN
-            SELECT f.payload, f.techbd_disposition_action
-              INTO v_disposition_payload, v_disposition_action
+			SELECT f.tenant_id::text, f.tenant_name::text, f.uri, f.payload, f.source_type,
+                   f.source_hub_interaction_id, f.group_hub_interaction_id
+              INTO v_tenant_id, v_tenant_name, v_uri, v_payload, v_source_type,
+                   v_source_hub_interaction_id, v_group_hub_interaction_id
               FROM techbd_udi_ingress.sat_interaction_fhir_request f
              WHERE f.hub_interaction_id = p_hub_interaction_id
-               AND f.nature = 'techByDesignDisposition'
+               AND f.nature = 'Forward HTTP Request'
              ORDER BY f.created_at DESC
              LIMIT 1;
 
-            IF NOT FOUND THEN
-                RAISE EXCEPTION 'No techByDesignDisposition record found, cannot build "Forward HTTP Request" for hub_interaction_id %', p_hub_interaction_id;
+			IF NOT FOUND OR v_payload IS NULL THEN
+                RAISE EXCEPTION 'Payload from Forward HTTP Request not found for hub_interaction_id %', p_hub_interaction_id;
             END IF;
+		
+		-- techByDesignDisposition: the payload to validate is the Original FHIR Payload
+        WHEN 'OperationOutcome' THEN
+            SELECT f.tenant_id::text, f.tenant_name::text, f.uri, f.payload, f.source_type,
+                   f.source_hub_interaction_id, f.group_hub_interaction_id
+              INTO v_tenant_id, v_tenant_name, v_uri, v_payload, v_source_type,
+                   v_source_hub_interaction_id, v_group_hub_interaction_id
+              FROM techbd_udi_ingress.sat_interaction_fhir_request f
+             WHERE f.hub_interaction_id::text = p_hub_interaction_id
+               AND f.nature = 'techByDesignDisposition'
+             ORDER BY f.created_at ASC
+             LIMIT 1;
 
-            IF LOWER(COALESCE(v_disposition_action, '')) = 'discard' THEN
-                -- discarded: nothing to forward, payload is returned as NULL
-                v_payload := NULL;
-            ELSE
-                IF v_disposition_payload IS NULL THEN
-                    RAISE EXCEPTION 'techByDesignDisposition payload is empty, cannot build "Forward HTTP Request" for hub_interaction_id %', p_hub_interaction_id;
-                END IF;
-
-				SELECT f.tenant_id::text, f.tenant_name::text,  f.uri, f.payload, f.source_type,
-	                   f.source_hub_interaction_id, f.group_hub_interaction_id
-	              INTO v_tenant_id, v_tenant_name, v_uri, v_source_payload, v_source_type,
-	                   v_source_hub_interaction_id, v_group_hub_interaction_id
-	              FROM techbd_udi_ingress.sat_interaction_fhir_request f
-	             WHERE f.hub_interaction_id = p_hub_interaction_id
-	               AND f.nature = 'Original FHIR Payload'
-	             ORDER BY f.created_at ASC
-	             LIMIT 1;
-	
-	            IF NOT FOUND OR v_source_payload IS NULL THEN
-	                RAISE EXCEPTION 'Original FHIR Payload not found, cannot build "Forward HTTP Request" for hub_interaction_id %', p_hub_interaction_id;
-	            END IF;
-
-                -- entry = {"resource": {... OperationOutcome ...}}
-                IF jsonb_typeof(v_disposition_payload) = 'object' AND v_disposition_payload ? 'resource' THEN
-                    v_disposition_entry := v_disposition_payload;
-                ELSE
-                    v_disposition_entry := jsonb_build_object('resource', v_disposition_payload);
-                END IF;
-
-                -- Forward = Original payload + the OperationOutcome entry appended to "entry"
-                v_payload := jsonb_set(
-                    v_source_payload,
-                    '{entry}',
-                    CASE WHEN jsonb_typeof(v_source_payload -> 'entry') = 'array'
-                         THEN v_source_payload -> 'entry'
-                         ELSE '[]'::jsonb
-                    END || jsonb_build_array(v_disposition_entry)
-                );
+            IF NOT FOUND OR v_payload IS NULL THEN
+                RAISE EXCEPTION 'techByDesignDisposition not found for hub_interaction_id %', p_hub_interaction_id;
             END IF;
 
         -- any other nature (or NULL): return the Original FHIR Payload details

@@ -2,10 +2,11 @@
   <id>a581aac5-930d-4a48-b2c3-d3b7e0aebb4f</id>
   <nextMetaDataId>12</nextMetaDataId>
   <name>TechBD CCD Workflow</name>
-  <description>Version 0.5.50
+  <description>Version 0.5.51
 Implemented replay of CCDA files to insert the missing natures.
-Added the filter for interacion id to replay.</description>
-  <revision>100</revision>
+Added the filter for interacion id to replay.
+Added &apos;X-SHIN-NY-IG-Version&apos; as a new header.</description>
+  <revision>106</revision>
   <sourceConnector version="26.9.0">
     <metaDataId>0</metaDataId>
     <name>sourceConnector</name>
@@ -852,7 +853,6 @@ function convertCcdaToFhirBundle(phiFilteredXml) {
           <sequenceNumber>2</sequenceNumber>
           <enabled>true</enabled>
           <script>
-//logger.info(&quot;HTTP request validation started.&quot;);
 var requestedPath = sourceMap.get(&apos;contextPath&apos;);
 var replayPath = String(requestedPath).split(&quot;?&quot;)[0].replace(/\/$/, &quot;&quot;);
 var logPrefix = &quot;[CHANNEL: &quot; + channelName + &quot;] &quot;;
@@ -877,8 +877,10 @@ if (replayPath == &quot;/replay/ccda&quot; || replayPath == &quot;/replay/ccda/&
     channelMap.put(&apos;endDate&apos;,   String(replayEnd).trim());
     channelMap.put(&apos;userAgent&apos;, String($(&apos;headers&apos;).getHeader(&apos;User-Agent&apos;) || &quot;&quot;));
     channelMap.put(&apos;interactionId&apos;, String($(&apos;headers&apos;).getHeader(&apos;X-TechBD-Interaction-ID&apos;) || &quot;&quot;));
+    channelMap.put(&apos;replayInteractionId&apos;, String($(&apos;headers&apos;).getHeader(&apos;X-TechBD-Interaction-ID&apos;) || &quot;&quot;));
     channelMap.put(&apos;uri&apos;,         sourceMap.get(&apos;uri&apos;));
     channelMap.put(&apos;contextPath&apos;, sourceMap.get(&apos;contextPath&apos;));
+    channelMap.put(&apos;igVersion&apos;, String($(&apos;headers&apos;).getHeader(&apos;X-SHIN-NY-IG-Version&apos;) || &quot;&quot;));
 
     // get the FHIR Replay API URL from Lookup Manager
     var fhirReplayApiUrl = LookupHelper.get(&quot;Config&quot;, &quot;MC_FHIR_REPLAY_API_URL&quot;).trim();
@@ -2812,7 +2814,7 @@ function validateMandatoryFields() {
         return errors;
     }
 
-    return null; // validation passed
+    return; // validation passed
 }</script>
         </com.mirth.connect.plugins.javascriptstep.JavaScriptStep>
         <com.mirth.connect.plugins.javascriptstep.JavaScriptStep version="26.9.0">
@@ -3322,7 +3324,7 @@ if (requestedPath == &quot;/replay/ccda/&quot; || requestedPath == &quot;/replay
     var endDate   = channelMap.get(&quot;endDate&quot;);
     var tenantId  = channelMap.get(&quot;tenantId&quot;);
     var tenantFilter = (tenantId == null || String(tenantId).trim() === &quot;&quot;) ? null : String(tenantId).trim();
-    var headerInteractionID = channelMap.get(&quot;interactionId&quot;); 
+    var headerInteractionID = channelMap.get(&quot;replayInteractionId&quot;);
     var interactionIDFilter = (headerInteractionID == null || String(headerInteractionID).trim() === &quot;&quot;) ? null : String(headerInteractionID).trim();
 
     // 1. Get all the CCDA records with missing natures
@@ -3404,7 +3406,7 @@ if (requestedPath == &quot;/replay/ccda/&quot; || requestedPath == &quot;/replay
                         errorMessage = validationError.message ? String(validationError.message) : String(validationError);
                         
                         //*********** DATA LEDGER ***************
-                        saveDataLedgerSync(interactionId, &quot;sent&quot;, &quot;Invalid - CCD Conversion Failed&quot;);
+                        saveDataLedgerSync(hub_interaction_id, &quot;sent&quot;, &quot;Invalid - CCD Conversion Failed&quot;);
                         //*********** DATA LEDGER ***************
                     }
                     replayedNatures.push(&quot;CCDA Validation Result&quot;);    // validated, whatever the result
@@ -3968,7 +3970,7 @@ function notFound() {
           <entry>
             <string>X-TechBD-Interaction-ID</string>
             <list>
-              <string>${interactionID}</string>
+              <string>${replayInteractionId}</string>
             </list>
           </entry>
           <entry>
@@ -3981,6 +3983,12 @@ function notFound() {
             <string>X-TechBD-Replay-ID</string>
             <list>
               <string>${replayID}</string>
+            </list>
+          </entry>
+          <entry>
+            <string>X-SHIN-NY-IG-Version</string>
+            <list>
+              <string>${igVersion}</string>
             </list>
           </entry>
         </headers>
@@ -4325,7 +4333,7 @@ return;</undeployScript>
     <metadata>
       <enabled>true</enabled>
       <lastModified>
-        <time>1797933166278</time>
+        <time>1798792895569</time>
         <timezone>Asia/Calcutta</timezone>
       </lastModified>
       <pruningSettings>
@@ -4337,8 +4345,8 @@ return;</undeployScript>
     </metadata>
     <channelTags>
       <channelTag>
-        <id>6d9222d6-1fa7-4a72-a65a-00dc57452b8f</id>
-        <name>0_5_50</name>
+        <id>6b61ccd4-30d1-4a2e-8fb9-12fbeb8cbde3</id>
+        <name>0_5_51</name>
         <channelIds>
           <string>7cddd0b5-983c-4ba5-a062-473a81f70de9</string>
         </channelIds>
