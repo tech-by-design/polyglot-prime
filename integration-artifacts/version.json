@@ -3,9 +3,9 @@
     {
       "type": "FHIR",
       "channel": "FhirBundleSubmission.xml",
-      "version": "0.8.53",
+      "version": "0.8.55",
       "editedby": "cibijacob",
-      "date": "2026-12-24"
+      "date": "2027-01-01"
     },
     {
       "type": "FHIR",
@@ -59,9 +59,9 @@
     {
       "type": "HL7v2",
       "channel": "TechBD HL7 Workflow.xml",
-      "version": "0.1.59",
+      "version": "0.1.60",
       "editedby": "cibijacob",
-      "date": "2026-12-22"
+      "date": "2027-01-01"
     },
     {
       "type": "HL7v2",
@@ -115,9 +115,9 @@
     {
       "type": "CCDA",
       "channel": "TechBD CCD Workflow.xml",
-      "version": "0.5.50",
+      "version": "0.5.51",
       "editedby": "cibijacob",
-      "date": "2026-12-22"
+      "date": "2027-01-01"
     },
     {
       "type": "Router",
@@ -335,9 +335,9 @@
     {
       "type": "code-templates",
       "channel": "Replay Common Functions.xml",
-      "version": "0.1.0",
+      "version": "0.1.3",
       "editedby": "cibijacob",
-      "date": "2026-12-18"
+      "date": "2027-01-01"
     },
     {
       "type": "MCO",

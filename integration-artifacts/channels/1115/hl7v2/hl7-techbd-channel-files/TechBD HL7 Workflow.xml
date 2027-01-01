@@ -2,9 +2,11 @@
   <id>b93c86f6-8ddf-4d53-8696-4a09d93bfaa7</id>
   <nextMetaDataId>5</nextMetaDataId>
   <name>TechBD HL7 Workflow</name>
-  <description>Version: 0.1.59
-Implemented replay of HL7V2 files to insert the missing natures. Fixed issue with responseMap and channelMap in the deploy.</description>
-  <revision>104</revision>
+  <description>Version: 0.1.60
+Implemented replay of HL7V2 files to insert the missing natures. 
+Added the filter for interacion id to replay.
+Added &apos;X-SHIN-NY-IG-Version&apos; as a new header.</description>
+  <revision>125</revision>
   <sourceConnector version="26.9.0">
     <metaDataId>0</metaDataId>
     <name>sourceConnector</name>
@@ -156,8 +158,10 @@ if (replayPath == &quot;/replay/hl7v2&quot; || replayPath == &quot;/replay/hl7v2
     channelMap.put(&apos;endDate&apos;,   String(replayEnd).trim());
     channelMap.put(&apos;userAgent&apos;, String($(&apos;headers&apos;).getHeader(&apos;User-Agent&apos;) || &quot;&quot;));
     channelMap.put(&apos;interactionID&apos;, String($(&apos;headers&apos;).getHeader(&apos;X-TechBD-Interaction-ID&apos;) || &quot;&quot;));
+    channelMap.put(&apos;replayInteractionId&apos;, String($(&apos;headers&apos;).getHeader(&apos;X-TechBD-Interaction-ID&apos;) || &quot;&quot;));
     channelMap.put(&apos;uri&apos;,         sourceMap.get(&apos;uri&apos;));
     channelMap.put(&apos;contextPath&apos;, sourceMap.get(&apos;contextPath&apos;));
+    channelMap.put(&apos;igVersion&apos;, String($(&apos;headers&apos;).getHeader(&apos;X-SHIN-NY-IG-Version&apos;) || &quot;&quot;));
     return;   // ends the source transformer, so &quot;FileName validation&quot; (file upload) is skipped
 }
 
@@ -2300,7 +2304,7 @@ if (requestedPath == &quot;/replay/hl7v2/&quot; || requestedPath == &quot;/repla
     var endDate   = channelMap.get(&quot;endDate&quot;);
     var tenantId  = channelMap.get(&quot;tenantId&quot;);
     var tenantFilter = (tenantId == null || String(tenantId).trim() === &quot;&quot;) ? null : String(tenantId).trim();
-    var headerInteractionID  = channelMap.get(&quot;interactionID&quot;); 
+    var headerInteractionID = channelMap.get(&quot;replayInteractionId&quot;);
     var interactionIDFilter = (headerInteractionID == null || String(headerInteractionID).trim() === &quot;&quot;) ? null : String(headerInteractionID).trim();
 
     // 1. Get all the HL7 records with missing natures
@@ -2342,6 +2346,7 @@ if (requestedPath == &quot;/replay/hl7v2/&quot; || requestedPath == &quot;/repla
             //var newOFPDetails       = null;
             var replayedNatures     = [];     // natures replayed successfully for this bundle
             channelMap.remove(&quot;jsonResult&quot;);  // never carry the previous bundle&apos;s FHIR bundle over
+            channelMap.put(&apos;interactionId&apos;, hub_interaction_id);
 
             try {
                 logger.info(rLog + &quot;Processing interaction &quot; + hub_interaction_id + &quot;, missing natures: &quot; + JSON.stringify(missing_natures));
@@ -2849,7 +2854,7 @@ if (requestedPath == &quot;/replay/hl7v2/&quot; || requestedPath == &quot;/repla
           <entry>
             <string>X-TechBD-Interaction-ID</string>
             <list>
-              <string>${interactionID}</string>
+              <string>${replayInteractionId}</string>
             </list>
           </entry>
           <entry>
@@ -2862,6 +2867,12 @@ if (requestedPath == &quot;/replay/hl7v2/&quot; || requestedPath == &quot;/repla
             <string>X-TechBD-Replay-ID</string>
             <list>
               <string>${replayID}</string>
+            </list>
+          </entry>
+          <entry>
+            <string>X-SHIN-NY-IG-Version</string>
+            <list>
+              <string>${igVersion}</string>
             </list>
           </entry>
         </headers>
@@ -3540,7 +3551,7 @@ return;</undeployScript>
     <metadata>
       <enabled>true</enabled>
       <lastModified>
-        <time>1797921877749</time>
+        <time>1798805942829</time>
         <timezone>Asia/Calcutta</timezone>
       </lastModified>
       <pruningSettings>
@@ -3552,8 +3563,8 @@ return;</undeployScript>
     </metadata>
     <channelTags>
       <channelTag>
-        <id>33caa6a2-7acf-4cf6-b27b-ecdcab69ddde</id>
-        <name>0_1_59</name>
+        <id>0d56c9dd-be3e-4b99-9cfc-bbf7514d8978</id>
+        <name>0_1_60</name>
         <channelIds>
           <string>b93c86f6-8ddf-4d53-8696-4a09d93bfaa7</string>
         </channelIds>

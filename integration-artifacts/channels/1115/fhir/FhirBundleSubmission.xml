@@ -2,10 +2,10 @@
   <id>3ab2e65e-b5fd-448d-b879-e42bc1a00203</id>
   <nextMetaDataId>5</nextMetaDataId>
   <name>FhirBundleSubmission</name>
-  <description>Version 0.8.54
+  <description>Version 0.8.55
 Implemented replay of FHIR Bundles to insert the missing natures.
-Updated FhirBundleSubmission channel to fix issue with Forwarded HTTP Response message.</description>
-  <revision>5</revision>
+Updated FhirBundleSubmission channel to fix issue with replay.</description>
+  <revision>38</revision>
   <sourceConnector version="26.9.0">
     <metaDataId>0</metaDataId>
     <name>sourceConnector</name>
@@ -828,7 +828,8 @@ function notFound() {
       <properties class="com.mirth.connect.connectors.http.HttpDispatcherProperties" version="26.9.0">
         <pluginProperties>
           <com.mirth.connect.plugins.ssl.SSLSettingsProperties version="26.9.0">
-  <sslEnabled>false</sslEnabled>
+
+    <sslEnabled>false</sslEnabled>
             <mutualTlsEnabled>true</mutualTlsEnabled>
             <mutualTlsMigrated>true</mutualTlsMigrated>
             <clientCertValidationEnabled>true</clientCertValidationEnabled>
@@ -1338,7 +1339,6 @@ channelMap.put(&quot;datalake_status_code&quot;, response.statusCode);
 channelMap.put(&quot;datalake_status_text&quot;, response.statusText);
 channelMap.put(&quot;datalake_response_body&quot;, response.responseBody);
 channelMap.put(&quot;datalake_response_message&quot;, response.dataLakeErrorMessage);
-logger.info(&quot;dest_datalake JS Writer Settings ended ==================== &quot;);
 
 return;</script>
       </properties>
@@ -1348,636 +1348,8 @@ return;</script>
             <name>destination_datalake</name>
             <sequenceNumber>0</sequenceNumber>
             <enabled>true</enabled>
-            <script>// ---------------------- BEGIN: integrated helper + usage block ----------------------
-logger.info(&quot;DESTINATION STARTS ###&quot;);
-
-var Instant = Packages.java.time.Instant;&#xd;
-var Duration = Packages.java.time.Duration;
-
-var source = channelMap.get(&quot;source&quot;);
-var interactionId = channelMap.get(&quot;interactionId&quot;);
-var validationSeverityLevel = channelMap.get(&quot;validationSeverityLevel&quot;);
-//var saveFHIRPayload = globalChannelMap.get(&apos;saveFHIRPayload&apos;);
-//var sendDataLedgerSync = globalChannelMap.get(&apos;sendDataLedgerSync&apos;);
-var tenantId = $(&apos;headers&apos;).getHeader(&apos;X-TechBD-Tenant-ID&apos;);
-var actionDiscard = &quot;&quot;;
-channelMap.put(&apos;isActionDiscard&apos;, &quot;discard&quot;);
-
-var requestUri = channelMap.get(&quot;requestUri&quot;);
-
-// dest_datalake: read historical replay flags and apply their defaults
-// Determine whether the current Bundle is a historical replay request.
-// For historical Bundles, use the ooSize and dataLedger parameters captured by the preprocessor.
-// Default ooSize to &quot;full&quot; and dataLedger to &quot;true&quot; when no value is provided.
-var isHistoricalFlag = (String(channelMap.get(&apos;isHistorical&apos;)) === &apos;true&apos;);
-var ooSizeParam = channelMap.get(&apos;ooSize&apos;);
-if (ooSizeParam == null || ooSizeParam === &apos;&apos;) { ooSizeParam = &apos;full&apos;; }
-var dataLedgerParamFlag = channelMap.get(&apos;dataLedgerParam&apos;);
-if (dataLedgerParamFlag == null || dataLedgerParamFlag === &apos;&apos;) { dataLedgerParamFlag = &apos;true&apos;; }
-
-
-
-// Safe single-parse helper (handles java.lang.String)
-function parseOnceMaybeString(v) {
-    if (v === null || v === undefined) return null;
-    try {
-        if (typeof v === &apos;string&apos;) return JSON.parse(v);
-        if (v &amp;&amp; v.getClass &amp;&amp; v.getClass().getName &amp;&amp; (v.getClass().getName().indexOf(&apos;String&apos;) !== -1 || v.getClass().getName().indexOf(&apos;StringBuilder&apos;) !== -1)) {
-            return JSON.parse(v.toString());
-        }
-        if (typeof v === &apos;object&apos;) return v;
-    } catch (e) {
-        try { logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: parseOnceMaybeString: JSON.parse failed: &quot; + e); } catch(ignore){}
-        return null;
-    }
-    return null;
-}
-
-
-
-// extractIssueAndDisposition(operationOutcomePayload, validationSeverityLevel)
-function extractIssueAndDisposition(operationOutcomePayload, validationSeverityLevel) {
-    if (operationOutcomePayload === null || operationOutcomePayload === undefined) {
-        try { logger.warn(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: extractIssueAndDisposition: operationOutcomePayload is null/undefined&quot;); } catch(e){}
-        return null;
-    }
-    var payloadObj = parseOnceMaybeString(operationOutcomePayload);
-    if (!payloadObj &amp;&amp; operationOutcomePayload &amp;&amp; typeof operationOutcomePayload === &apos;object&apos;) payloadObj = operationOutcomePayload;
-    if (!payloadObj || typeof payloadObj !== &apos;object&apos;) {
-        try { logger.warn(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: extractIssueAndDisposition: payload not parseable as object&quot;); } catch(e){}
-        return null;
-    }
-
-    // tolerate OperationOutcome or operationOutcome key
-    var operationOutcomeMap = payloadObj.OperationOutcome !== undefined ? payloadObj.OperationOutcome
-                             : (payloadObj.operationOutcome !== undefined ? payloadObj.operationOutcome : null);
-
-    if (!operationOutcomeMap || typeof operationOutcomeMap !== &apos;object&apos;) {
-        try { logger.warn(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:extractIssueAndDisposition: OperationOutcome map missing&quot;); } catch(e){}
-        return null;
-    }
-
-    // validationResults
-    var validationResults = operationOutcomeMap.validationResults !== undefined ? operationOutcomeMap.validationResults
-                          : (operationOutcomeMap.get ? operationOutcomeMap.get(&apos;validationResults&apos;) : null);
-
-    if (!validationResults || !(validationResults instanceof Array) || validationResults.length === 0) {
-        try { logger.warn(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: extractIssueAndDisposition: validationResults missing or empty&quot;); } catch(e){}
-        return null;
-    }
-
-    var validationResult = validationResults[0];
-    if (!validationResult || typeof validationResult !== &apos;object&apos;) {
-        try { logger.warn(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:extractIssueAndDisposition: first validationResult missing or not an object&quot;); } catch(e){}
-        return null;
-    }
-
-    var innerOperationOutcome = validationResult.operationOutcome !== undefined ? validationResult.operationOutcome
-                              : (validationResult.get ? validationResult.get(&apos;operationOutcome&apos;) : null);
-
-    var issuesRaw = innerOperationOutcome &amp;&amp; innerOperationOutcome.issue !== undefined ? innerOperationOutcome.issue
-                  : (innerOperationOutcome &amp;&amp; innerOperationOutcome.get ? innerOperationOutcome.get(&apos;issue&apos;) : null);
-
-    // severity threshold (default to &quot;error&quot; if not provided)
-   // var sev = (validationSeverityLevel &amp;&amp; typeof validationSeverityLevel === &apos;string&apos; &amp;&amp; validationSeverityLevel.trim().length &gt; 0)
-    //          ? validationSeverityLevel.trim().toLowerCase() : &apos;error&apos;;
-	   var sev = (validationSeverityLevel &amp;&amp; String(validationSeverityLevel).trim().length &gt; 0)
-    ? String(validationSeverityLevel).trim().toLowerCase()
-    : &apos;error&apos;;
-
-
- 
-   logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:  Severity level (sev): &quot; + sev);
-	//logger.info(&quot;[TECHBD extractIssueAndDisposition] Allowed severities: &quot; + iterableToArrayStr(allowedSeverities));
-    var allowedSeverities;
-    switch (sev) {
-        case &apos;fatal&apos;:
-            allowedSeverities = new Set([&apos;fatal&apos;]);
-            break;
-        case &apos;warning&apos;:
-            allowedSeverities = new Set([&apos;fatal&apos;,&apos;error&apos;,&apos;warning&apos;]);
-            break;
-        case &apos;information&apos;:
-            allowedSeverities = new Set([&apos;fatal&apos;,&apos;error&apos;,&apos;warning&apos;,&apos;information&apos;]);
-            break;
-        case &apos;error&apos;:
-        default:
-            allowedSeverities = new Set([&apos;fatal&apos;,&apos;error&apos;]);
-            break;
-    }
-
-    var filteredIssues = [];
-    if (issuesRaw &amp;&amp; issuesRaw instanceof Array) {
-        for (var i = 0; i &lt; issuesRaw.length; i++) {
-            var issue = issuesRaw[i];
-            if (!issue || typeof issue !== &apos;object&apos;) continue;
-            var severity = issue.severity !== undefined ? issue.severity : (issue.get ? issue.get(&apos;severity&apos;) : null);
-            if (severity &amp;&amp; allowedSeverities.has(severity.toLowerCase())) {
-  
-                filteredIssues.push(issue);
-            }
-        }
-    }
-  
-    if (filteredIssues.length === 0) {
-    	var validSeverities = new Set([&apos;fatal&apos;,&apos;error&apos;,&apos;warning&apos;,&apos;information&apos;]);
-    	var displaySeverity = validSeverities.has(sev)
-      ? sev
-      : &apos;error&apos;;
-        var infoIssue = { severity: &apos;information&apos;,
-                          diagnostics: &apos;Validation successful. No issues found at or above severity level: &apos; + displaySeverity,
-                          code: &apos;informational&apos; };
-        filteredIssues.push(infoIssue);
-    }
-
-    var result = {};
-    try {
-        result.resourceType = operationOutcomeMap.resourceType !== undefined ? operationOutcomeMap.resourceType
-                             : (operationOutcomeMap.get ? operationOutcomeMap.get(&apos;resourceType&apos;) : undefined);
-    } catch(e) { result.resourceType = undefined; }
-
-    result.issue = filteredIssues;
-
-    try {
-        var tbd = operationOutcomeMap.techByDesignDisposition !== undefined ? operationOutcomeMap.techByDesignDisposition
-                  : (operationOutcomeMap.get ? operationOutcomeMap.get(&apos;techByDesignDisposition&apos;) : null);
-        if (tbd) result.techByDesignDisposition = tbd;
-    } catch(e) {}
-
-    return result;
-}
-
-
-// applyOoSizeFilter(result, ooSize) - JS mirror of the Java
-// HistoricalReplayService#applyOoSizeFilter method. Operates on the FULL parsed
-// dest_bundle response (root object with an &quot;OperationOutcome&quot; key containing
-// &quot;validationResults&quot;), NOT on the flattened object extractIssueAndDisposition()
-// returns - that function is unchanged and continues to only affect what gets
-// forwarded to DataLake above.
-//  - ooSize &quot;full&quot; (default), or result == null -&gt; returned unchanged.
-//  - ooSize &quot;none&quot; -&gt; returns null (caller responds with just the interactionId).
-//  - ooSize &quot;lite&quot; -&gt; keeps only fatal/error issues inside every
-//        OperationOutcome.validationResults[*].operationOutcome.issue array.
-//  - any other/unexpected shape -&gt; fail-open, returned unchanged.
-function applyOoSizeFilter(result, ooSize) {
-    var normalizedOoSize = (ooSize != null &amp;&amp; String(ooSize).trim() !== &apos;&apos;) ? String(ooSize).trim().toLowerCase() : &apos;full&apos;;
-    logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: applyOoSizeFilter STARTS -&gt; normalizedOoSize=&quot; + normalizedOoSize + &quot;, resultIsNull=&quot; + (result == null));
-
-    if (normalizedOoSize === &apos;full&apos; || result == null) {
-        logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: applyOoSizeFilter: full (or null result) -&gt; returning result unchanged&quot;);
-        return result;
-    }
-    if (normalizedOoSize === &apos;none&apos;) {
-        logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: applyOoSizeFilter: none -&gt; returning null&quot;);
-        return null;
-    }
-    if (normalizedOoSize !== &apos;lite&apos; || typeof result !== &apos;object&apos;) {
-        logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: applyOoSizeFilter: not lite, or result not an object -&gt; returning result unchanged&quot;);
-        return result;
-    }
-
-    // lite: keep only error/fatal issues inside OperationOutcome.validationResults[*].operationOutcome.issue
-    try {
-        var root = {};
-        for (var rk in result) { if (Object.prototype.hasOwnProperty.call(result, rk)) root[rk] = result[rk]; }
-
-        var ooObj = root[&apos;OperationOutcome&apos;];
-        if (!ooObj || typeof ooObj !== &apos;object&apos;) {
-            logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: applyOoSizeFilter: lite - no OperationOutcome present, returning result unchanged&quot;);
-            return result;
-        }
-        var oo = {};
-        for (var ok in ooObj) { if (Object.prototype.hasOwnProperty.call(ooObj, ok)) oo[ok] = ooObj[ok]; }
-
-        var vrObj = oo[&apos;validationResults&apos;];
-        if (!(vrObj instanceof Array)) {
-            logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: applyOoSizeFilter: lite - validationResults missing/not an array, returning result unchanged&quot;);
-            return result;
-        }
-
-        var filteredVr = [];
-        for (var i = 0; i &lt; vrObj.length; i++) {
-            var vrItem = vrObj[i];
-            if (!vrItem || typeof vrItem !== &apos;object&apos;) {
-                filteredVr.push(vrItem);
-                continue;
-            }
-            var vr = {};
-            for (var vk in vrItem) { if (Object.prototype.hasOwnProperty.call(vrItem, vk)) vr[vk] = vrItem[vk]; }
-
-            var innerOoObj = vr[&apos;operationOutcome&apos;];
-            if (innerOoObj &amp;&amp; typeof innerOoObj === &apos;object&apos;) {
-                var innerOo = {};
-                for (var ik in innerOoObj) { if (Object.prototype.hasOwnProperty.call(innerOoObj, ik)) innerOo[ik] = innerOoObj[ik]; }
-
-                var issuesObj = innerOo[&apos;issue&apos;];
-                if (issuesObj instanceof Array) {
-                    var errorsOnly = [];
-                    for (var j = 0; j &lt; issuesObj.length; j++) {
-                        var iss = issuesObj[j];
-                        if (iss &amp;&amp; typeof iss === &apos;object&apos;) {
-                            var sev = String(iss[&apos;severity&apos;]);
-                            if (sev.toLowerCase() === &apos;error&apos; || sev.toLowerCase() === &apos;fatal&apos;) {
-                                errorsOnly.push(iss);
-                            }
-                        }
-                    }
-                    logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: applyOoSizeFilter: lite - validationResults[&quot; + i + &quot;] issue count &quot; + issuesObj.length + &quot; -&gt; &quot; + errorsOnly.length + &quot; after filtering to fatal/error&quot;);
-                    innerOo[&apos;issue&apos;] = errorsOnly;
-                }
-                vr[&apos;operationOutcome&apos;] = innerOo;
-            }
-            filteredVr.push(vr);
-        }
-        oo[&apos;validationResults&apos;] = filteredVr;
-        root[&apos;OperationOutcome&apos;] = oo;
-        logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: applyOoSizeFilter ENDS -&gt; lite filtering applied successfully&quot;);
-        return root;
-    } catch (e) {
-        logger.warn(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: applyOoSizeFilter failed, returning original unfiltered result: &quot; + e.message);
-        return result;
-    }
-}
-
-
-
-// appendToBundlePayload(payload, extractedOutcome) mirror of your Java method
-function appendToBundlePayload(payload, extractedOutcome) {
-    var bundleObj = parseOnceMaybeString(payload);
-    if (!bundleObj &amp;&amp; payload &amp;&amp; typeof payload === &apos;object&apos;) bundleObj = payload;
-    if (!bundleObj || typeof bundleObj !== &apos;object&apos;) {
-        bundleObj = { entry: [] };
-        try { logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: appendToBundlePayload: created new bundle because payload was missing/unparseable&quot;); } catch(e){}
-    }
-    if (!bundleObj.entry || !(bundleObj.entry instanceof Array)) bundleObj.entry = [];
-
-    var parsedOutcome = (extractedOutcome === null || extractedOutcome === undefined) ? null : extractedOutcome;
-    // if outcome could be a string, try parse once (function above)
-    var tryParsed = parseOnceMaybeString(parsedOutcome);
-    if (tryParsed) parsedOutcome = tryParsed;
-    if (!parsedOutcome &amp;&amp; parsedOutcome !== null &amp;&amp; typeof parsedOutcome === &apos;object&apos;) parsedOutcome = parsedOutcome;
-
-    var newEntry = { resource: parsedOutcome };
-    bundleObj.entry.push(newEntry);
-
-    // return shallow copy (similar to Java new HashMap&lt;&gt;(payload) and put entry)
-    var finalPayload = {};
-    for (var k in bundleObj) {
-        if (Object.prototype.hasOwnProperty.call(bundleObj, k)) finalPayload[k] = bundleObj[k];
-    }
-    return finalPayload;
-}
-
-
-function isActionDiscard(updatedPayload) {
-    // helper to read property from Java Map or JS object
-    function getProp(obj, key) {
-        if (obj == null) return null;
-        if (typeof obj.get === &apos;function&apos;) {
-            try { return obj.get(key); } catch(e) { return null; }
-        }
-        return obj[key];
-    }
-
-    // helper to iterate a java.util.List or JS Array
-    function iterateList(list, fn) {
-        if (list == null) return false;
-        try {
-            if (typeof list.size === &apos;function&apos; &amp;&amp; typeof list.get === &apos;function&apos;) {
-                for (var i = 0; i &lt; list.size(); i++) {
-                    if (fn(list.get(i), i)) return true;
-                }
-                return false;
-            } else if (Array.isArray(list)) {
-                for (var j = 0; j &lt; list.length; j++) {
-                    if (fn(list[j], j)) return true;
-                }
-                return false;
-            } else if (typeof list.iterator === &apos;function&apos;) {
-                var it = list.iterator();
-                var idx = 0;
-                while (it.hasNext()) {
-                    if (fn(it.next(), idx++)) return true;
-                }
-                return false;
-            }
-        } catch(e) {
-            logger.error(&quot;iterateList error: &quot; + e);
-        }
-        return false;
-    }
-
-    // normalize payload: if string try parse
-    var obj = updatedPayload;
-    if (typeof updatedPayload === &apos;string&apos;) {
-        try {
-            obj = JSON.parse(updatedPayload);
-        } catch (e) {
-            logger.info(&quot;isActionDiscard: payload is not valid JSON string&quot;);
-            return false;
-        }
-    }
-
-    // if payload itself is OperationOutcome (rare)
-    var maybeOp = getProp(obj, &apos;OperationOutcome&apos;);
-    if (maybeOp) {
-        // if OperationOutcome is an object that contains techByDesignDisposition
-        var dispositions = getProp(maybeOp, &apos;techByDesignDisposition&apos;);
-        if (iterateList(dispositions, function(d) {
-            var action = getProp(d, &apos;action&apos;);
-            return action != null &amp;&amp; String(action).trim().toLowerCase() === &apos;discard&apos;;
-        })) return true;
-    }
-
-    // If this is a Bundle with entries, look in each entry.resource
-    var entries = getProp(obj, &apos;entry&apos;);
-    if (entries) {
-        var found = iterateList(entries, function(entry) {
-            var resource = getProp(entry, &apos;resource&apos;);
-            if (!resource) return false;
-            var rType = getProp(resource, &apos;resourceType&apos;);
-            // check if this resource is OperationOutcome
-            if (rType &amp;&amp; String(rType).toLowerCase() === &apos;operationoutcome&apos;) {
-                var dispositions = getProp(resource, &apos;techByDesignDisposition&apos;);
-                return iterateList(dispositions, function(d) {
-                    var action = getProp(d, &apos;action&apos;);
-                    return action != null &amp;&amp; String(action).trim().toLowerCase() === &apos;discard&apos;;
-                });
-            }
-            return false;
-        });
-        if (found) return true;
-    }
-
-    // Also check top-level techByDesignDisposition if present directly on payload
-    var topDispositions = getProp(obj, &apos;techByDesignDisposition&apos;);
-    if (topDispositions) {
-        if (iterateList(topDispositions, function(d) {
-            var action = getProp(d, &apos;action&apos;);
-            return action != null &amp;&amp; String(action).trim().toLowerCase() === &apos;discard&apos;;
-        })) return true;
-    }
-
-    return false;
-}
-
-
-
-
-// ---------------------- usage: extract rawResponseMsg, call functions and persist ----------------------
-
-// 1) extract rawResponseMsg safely from responseMap
-var destName = &apos;dest_bundle&apos;;
-var rawResponseMsg = null;
-try {
-    var destResp = responseMap.get(destName);
-    if (destResp) {
-        if (typeof destResp.getMessage === &apos;function&apos;) {
-            rawResponseMsg = destResp.getMessage();
-        } else if (destResp.message !== undefined) {
-            rawResponseMsg = destResp.message;
-        } else {
-            rawResponseMsg = destResp.toString();
-        }
-    } else {
-        logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:No response found in responseMap for &quot; + destName);
-    }
-} catch (e) {
-    rawResponseMsg = null;
-    try { logger.warn(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:Error while extracting rawResponseMsg: &quot; + e); } catch(ignore){}
-}
-
-// 2) get rawFhir
-var rawFhir = null;
-try { rawFhir = channelMap.get(&apos;fhirJson&apos;); } catch(e) { rawFhir = null; }
-
-// 3) call extractIssueAndDisposition (use &quot;error&quot; per your request)
-
-var extractedPayload = null;
-try {
-    extractedPayload = extractIssueAndDisposition(rawResponseMsg, validationSeverityLevel);
-} catch (e) {
-    try { logger.error(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:extractIssueAndDisposition threw: &quot; + e); } catch(ignore){}
-    extractedPayload = null;
-}
-
-
-try{
-var bundleJson = JSON.parse(rawFhir);
-// Extract bundle id 
-var bundleId = bundleJson.id ;
-var dataId = interactionId;
-
-	if (bundleId != null &amp;&amp; bundleId.toString().trim().length &gt; 0) {
-		 dataId = bundleId;
-	}
-}catch (e) {
-    var rawErrorResponse = JSON.stringify({
-        error: &quot;Invalid JSON payload&quot;,
-        message: e.toString()
-    });
-    //responseMap.put(&apos;finalResponse&apos;, rawErrorResponse);
-    responseMap.put(&apos;finalResponse&apos;, rawResponseMsg);
-    throw rawErrorResponse;
-}
-
-
-// 4) append to bundle if we got something
-if (extractedPayload) {
-    try {
-        var updatedPayload = appendToBundlePayload(rawFhir, extractedPayload);
-
-		if (isActionDiscard(JSON.stringify(updatedPayload))) {
-			channelMap.put(&apos;finalResponse&apos;, JSON.stringify(updatedPayload));
-			channelMap.put(&apos;isActionDiscard&apos;, &quot;discard&quot;);
-			actionDiscard = &quot;discard&quot;;
-		    //return;
-		}
-		
-		if (updatedPayload == null) {
-			channelMap.put(&apos;finalResponse&apos;, JSON.stringify(updatedPayload));
-			channelMap.put(&apos;isActionDiscard&apos;, &quot;discard&quot;);
-		   //  return;
-		}
-        
-	if( actionDiscard != &quot;discard&quot;){
-        // persist updated bundle back (try channelMap first, fallback to responseMap)
-        try {
-            var updatedStr = JSON.stringify(updatedPayload);
-            //logger.info(updatedStr);
-            channelMap.put(&apos;updatedFhirJson&apos;, updatedStr);
-            try { 
-            //channelMap.put(&apos;fhirJson&apos;, updatedStr); 
-           
-		responseMap.put(&apos;updatedFhirJson&apos;, updatedStr);
-		//channelMap.put(&apos;updatedFhirJson&apos;, updatedStr);
-
-
-		logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: DATA LEDGER STARTS&quot;);
-		
-		var currentTimestampBegin = new Date().toISOString().replace(/\.(\d{3})Z$/, function(match, millis) {
-	    // Add 3 more random digits to simulate microseconds
-	    var micros = millis + (Math.floor(Math.random() * 1000)).toString().padStart(3, &apos;0&apos;);
-	    return &apos;.&apos; + micros + &apos;Z&apos;;
-	   });
-		//save Datakledger starts
-	var payloadDataLedger = JSON.stringify({
-	        executedAt: currentTimestampBegin,
-	        actor: &quot;TechBD&quot;,
-	        action: &quot;sent&quot;, 
-	        destination: &quot;NYeC&quot;,
-	        dataId: dataId,
-	        payloadType: &quot;hrsnBundle&quot;
-	    });
-	    	    
-		var trackingEnabled = channelMap.get(&quot;DATA_LEDGER_TRACKING&quot;);
-		
-		if (trackingEnabled != null &amp;&amp; trackingEnabled.toLowerCase() == &quot;true&quot; &amp;&amp; !(isHistoricalFlag &amp;&amp; dataLedgerParamFlag === &apos;false&apos;)) { // (historical dataLedger=false skips ledger) 
-		    logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:data ledger api call -BEGIN received&quot;);
-		    try {
-		        sendDataLedgerSync(payloadDataLedger,interactionId);
-		    } catch (e) {
-		        logger.error(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:Error occurred while sending data to Data Ledger: &quot; + e.message);
-		    }
-		    logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:data ledger api call -END received&quot;);
-		} else {
-		    logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:DATA_LEDGER_TRACKING is not true; skipping Data Ledger sync.&quot;);
-		}
-		logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: DATA LEDGER ENDS&quot;);
-		//save Datakledger ends
-		channelMap.put(&apos;isActionDiscard&apos;, &quot;&quot;);channelMap.put(&apos;isActionDiscard&apos;, &quot;&quot;);
-		
-		// Save to DB starts
-		var operation = &quot;saveForwardFHIRPayload&quot;;
-		
-		try{
-			logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: REGISTER State Forward : BEGIN for inteaction id  : &quot;+interactionId + &quot; tenant id : &quot; + tenantId);
-			var start = Instant.now();  
-			
-		     var operation = &quot;saveForwardFHIRPayload&quot;;
-		     var result = saveFHIRPayload(
-			   interactionId,
-			   tenantId,
-			   requestUri , //sourceMap.get(&apos;contextPath&apos;),
-			   JSON.stringify(updatedPayload),
-			   operation,source,
-			   isHistoricalFlag,
-			   channelMap.get(&quot;groupInteractionId&quot;),
-			   channelMap.get(&quot;masterInteractionId&quot;)
-			);
-			var end = Instant.now();
-			var elapsedMillis = Duration.between(start, end).toMillis();
-			logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:REGISTER State Forward : END for interaction id: &quot;+interactionId + &quot; tenant id: &quot; + tenantId + &quot;. Time taken: &quot;+ elapsedMillis);
-		} catch (e) {
-			LOG.error(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]:ERROR:: REGISTER State Forward CALL for interaction id : &quot;+interactionId + &quot; tenant id : &quot; + tenantId );
-			var errorMsg;
-	            if (e instanceof JavaException) {
-	                errorMsg = &quot;ERROR:: REGISTER State Forward CALL for interaction id : &quot;+interactionId + &quot; tenant id : &quot; + tenantId + &quot; :  &quot; + e.toString();
-	                throw errorMessage;
-	            } else {
-	                errorMsg = &quot;Unexpected error during saving: &quot; + e.message;
-	                throw errorMessage;
-	            }
-		}
-
-		/// Save to DB ends
-
-
-            
-            
-            } 
-            catch (e) { responseMap.put(&apos;updatedFhirJson&apos;, updatedStr); logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: Saved updated bundle to responseMap.updatedFhirJson&quot;); }
-        } catch (e) {
-            try { responseMap.put(&apos;updatedFhirJson&apos;, updatedStr); logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: Saved updated bundle object to responseMap.updatedFhirJson&quot;); } catch(ignore){}
-        }
-	} // isActionDiscard
-
-        
-        if (isHistoricalFlag) {
-            // Historical replay: shape client response using ooSize (full | lite | none)
-            try {
-                var parsedRawResponse = parseOnceMaybeString(rawResponseMsg);
-                if (!parsedRawResponse &amp;&amp; rawResponseMsg &amp;&amp; typeof rawResponseMsg === &apos;object&apos;) {
-                    parsedRawResponse = rawResponseMsg;
-                }
-                var filteredResult = null;
-                try {
-                    filteredResult = applyOoSizeFilter(parsedRawResponse, ooSizeParam);
-                } catch (eFilter) {
-                    logger.error(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; + interactionId + &quot; ]: applyOoSizeFilter threw, falling back to raw response: &quot; + eFilter);
-                    filteredResult = parsedRawResponse;
-                }
-                if (filteredResult == null) {
-                    responseMap.put(&apos;finalResponse&apos;, JSON.stringify({ interactionId: interactionId }));
-                } else {
-                    responseMap.put(&apos;finalResponse&apos;, JSON.stringify(filteredResult));
-                }
-            } catch (eResp) {
-                logger.error(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; + interactionId + &quot; ]: Unexpected error building historical response, falling back to raw response: &quot; + eResp);
-                responseMap.put(&apos;finalResponse&apos;, rawResponseMsg);
-            }
-        } else {
-            try { responseMap.put(&apos;finalResponse&apos;, rawResponseMsg); } catch(ignore){}
-        }
-       
-    } catch (e) {
-        try { logger.error(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: Failed to append extractedPayload: &quot; + e); } catch(ignore){}
-    }
-} else {
-    try { logger.info(&quot;[CHANNEL: 1115 TECHBD &quot; + channelName + &quot;][INTERACTION ID: &quot; +interactionId +&quot; ]: No extractedPayload produced — nothing appended.&quot;); } catch(ignore){}
-}
-
-logger.info(&quot;DESTINATION ENDS ###&quot;);
-
-// ---------------------- END block ----------------------
-
-/*
-function iterableToArrayStr(col) {
-    if (col == null) return &quot;&quot;;
-    try {
-        // plain JS array
-        if (Array.isArray(col)) return col.join(&quot;, &quot;);
-        // JS Set
-        if (typeof col.values === &apos;function&apos;) {
-            var a = [];
-            var it = col.values();
-            // iterator may be an object with next() or a simple iterable
-            try {
-                var next;
-                while (!(next = it.next()).done) {
-                    a.push(next.value);
-                }
-                return a.join(&quot;, &quot;);
-            } catch(e) {
-                // fallback for older engines: use forEach if present
-                if (typeof col.forEach === &apos;function&apos;) {
-                    col.forEach(function(v){ a.push(v); });
-                    return a.join(&quot;, &quot;);
-                }
-            }
-        }
-        // Java collection (has iterator())
-        if (typeof col.iterator === &apos;function&apos;) {
-            var arr = [];
-            var it2 = col.iterator();
-            while (it2.hasNext()) {
-                arr.push(it2.next());
-            }
-            return arr.join(&quot;, &quot;);
-        }
-        // Java List with size()/get()
-        if (typeof col.size === &apos;function&apos; &amp;&amp; typeof col.get === &apos;function&apos;) {
-            var arr2 = [];
-            for (var i = 0; i &lt; col.size(); i++) arr2.push(col.get(i));
-            return arr2.join(&quot;, &quot;);
-        }
-        // last resort
-        return String(col);
-    } catch (err) {
-        return String(col);
-    }
-}
-*/</script>
+            <script>
+destination_datalake(); /* Code Moved to Code Template */</script>
           </com.mirth.connect.plugins.javascriptstep.JavaScriptStep>
         </elements>
         <inboundTemplate encoding="base64"></inboundTemplate>
@@ -2077,18 +1449,32 @@ function replay_forwardToDataLakeAndSave(details, interactionId, tenantName, uri
     var response = null;
     var parsedResponse = null;
     var start = Instant.now();
+    var previousTenantId = channelMap.get(&apos;tenantId&apos;);
 
     try {
-        // channelMap.put(&apos;updatedFhirJson&apos;, details.payload);
-        // response = sendToDataLake(details.payload, tenantName);
         var body = (typeof details.payload === &apos;string&apos;) ? details.payload : JSON.stringify(details.payload);
         channelMap.put(&apos;updatedFhirJson&apos;, body);
-        response = sendToDataLake(); 
+        channelMap.put(&apos;tenantId&apos;, String(tenantName));     // sendToDataLake() reads these two from channelMap
+        response = sendToDataLake();
         if (response == null) { throw &quot;No response from DataLake&quot;; }
-        try {
-            parsedResponse = JSON.parse(response.responseBody);
-        } catch (pe) {
-            parsedResponse = { status: &quot;failure&quot;, error: &quot;Invalid JSON&quot;, message: String(response.responseBody) };
+
+        var dlMessage = response.dataLakeErrorMessage ? String(response.dataLakeErrorMessage) : &quot;&quot;;
+        var transportFailed = String(response.statusText) == &quot;Exception&quot; || dlMessage !== &quot;&quot;;
+
+        if (transportFailed) {
+            // no HTTP answer (DNS, timeout, missing config ...): the body is an error text, not JSON
+            logger.error(&quot;Replay: DataLake call failed for &quot; + interactionId + &quot;: &quot; + (dlMessage || response.responseBody));
+            parsedResponse = { status: &quot;failure&quot;, error: &quot;DataLake submission failed&quot;,
+                               message: dlMessage || String(response.responseBody) };
+        } else {
+            try {
+                parsedResponse = JSON.parse(response.responseBody);
+            } catch (pe) {
+                parsedResponse = { status: &quot;failure&quot;, error: &quot;Invalid JSON&quot;, message: String(response.responseBody) };
+            }
+            if (parsedResponse == null || typeof parsedResponse !== &apos;object&apos;) {
+                parsedResponse = { status: &quot;failure&quot;, message: String(response.responseBody) };
+            }
         }
     } catch (sendErr) {
         var sendMsg = sendErr.javaException ? String(sendErr.javaException.getMessage())
@@ -2096,10 +1482,13 @@ function replay_forwardToDataLakeAndSave(details, interactionId, tenantName, uri
         logger.error(&quot;Replay: sending to DataLake failed for &quot; + interactionId + &quot;: &quot; + sendMsg);
         response = { statusCode: 0, responseBody: &quot;&quot; };
         parsedResponse = { status: &quot;failure&quot;, error: &quot;DataLake submission failed&quot;, message: sendMsg };
+    } finally {
+        // restore the request&apos;s own tenant filter
+        if (previousTenantId != null) { channelMap.put(&apos;tenantId&apos;, previousTenantId); }
+        else { channelMap.remove(&apos;tenantId&apos;); }
     }
 
-    //logger.info(&quot;Replay API Time Taken: &quot; + Duration.between(start, Instant.now()).toMillis() + &quot; ms&quot;);
-    //logger.info(&quot;Replay Status Code: &quot; + response.statusCode);
+    logger.info(&quot;Replay API Time Taken: &quot; + Duration.between(start, Instant.now()).toMillis() + &quot; ms&quot;);
 
     var dlStatus = String(parsedResponse.status || &quot;&quot;).toLowerCase();
     var dlSuccess = response.statusCode &gt;= 200 &amp;&amp; response.statusCode &lt; 300 &amp;&amp; dlStatus == &quot;success&quot;;
@@ -2110,8 +1499,9 @@ function replay_forwardToDataLakeAndSave(details, interactionId, tenantName, uri
 
     // Existing response row: replace its nature/payload. Otherwise insert a new one.
     var isUpdated = replay_updateDataLakeSubmissionResponse(interactionId, responseJson, dlSuccess ? &quot;Success&quot; : &quot;Failed&quot;);
+    var wasUpdated = (isUpdated === true) || [&quot;t&quot;, &quot;true&quot;].indexOf(String(isUpdated).toLowerCase()) !== -1;
 
-    if (isUpdated == &quot;f&quot;) {
+    if (!wasUpdated) {
         saveFHIRPayload(
             interactionId, tenantName, uri, responseJson,
             dlSuccess ? &quot;saveForwardFHIRSuccess&quot; : &quot;saveForwardFHIRFailure&quot;,
@@ -2129,6 +1519,7 @@ function replay_forwardToDataLakeAndSave(details, interactionId, tenantName, uri
 var contextPath = String(channelMap.get(&quot;requestedPath&quot;)).split(&quot;?&quot;)[0];
 if (contextPath == &quot;/replay/fhir&quot; || contextPath == &quot;/replay/fhir/&quot;) {
 
+    channelMap.put(&quot;validationSeverityLevel&quot;,&quot;error&quot;);
     var suppliedReplayId = channelMap.get(&quot;replayID&quot;);
     var replayId = (suppliedReplayId == null || String(suppliedReplayId).trim() === &quot;&quot;)
         ? generateUuid().toString()
@@ -2211,7 +1602,16 @@ if (contextPath == &quot;/replay/fhir&quot; || contextPath == &quot;/replay/fhir
                             //    Then the return Payload should submit to DataLake and the response should also be saved into the fhir interaction table using register_interaction_fhir_request function.
                             //    While saving the response, check the &quot;Forwarded HTTP Response / Forwarded HTTP Response Error&quot; is already exists or not. If already exists, replace the nature, if different.                            
                             if (missing_natures.includes(&quot;Forward HTTP Request&quot;)) {
-                                newOFPDetails = replay_getMissingNatureFHIRRequestDetails(interaction_id, &quot;Forward HTTP Request&quot;, source);
+                                channelMap.put(&quot;interactionId&quot;, interaction_id);
+                                channelMap.put(&quot;requestUri&quot;, uri); 
+                                newOFPDetails = replay_getMissingNatureFHIRRequestDetails(interaction_id, &quot;Original FHIR Payload&quot;, source); // Get the payload to be ingested as Original FHIR Payload
+                                var body = (typeof newOFPDetails.payload === &apos;string&apos;) ? newOFPDetails.payload : JSON.stringify(newOFPDetails.payload);
+                                channelMap.put(&apos;fhirJson&apos;, body);
+                                channelMap.put(&quot;groupInteractionId&quot;, newOFPDetails.group_hub_interaction_id);
+			                    channelMap.put(&quot;masterInteractionId&quot;, newOFPDetails.source_hub_interaction_id);
+
+                                var response_dl = destination_datalake();
+                                /*newOFPDetails = replay_getMissingNatureFHIRRequestDetails(interaction_id, &quot;Forward HTTP Request&quot;, source);
                                 if (newOFPDetails != null &amp;&amp; newOFPDetails.payload != null) {
                                     saveFHIRPayload(
                                         interaction_id, tenant_name, uri,
@@ -2219,10 +1619,14 @@ if (contextPath == &quot;/replay/fhir&quot; || contextPath == &quot;/replay/fhir
                                         &quot;saveForwardFHIRPayload&quot;, source, false,
                                         newOFPDetails.group_hub_interaction_id,
                                         newOFPDetails.source_hub_interaction_id
-                                    );
+                                    );*/
+                                if (response_dl.status == &quot;success&quot;) {
                                     replayedNatures.push(&quot;Forward HTTP Request&quot;);
+                                    newOFPDetails.payload = response_dl.payload;
 
                                     var fwdOutcome = replay_forwardToDataLakeAndSave(newOFPDetails, interaction_id, tenant_name, uri, source);
+                                    //var fwdOutcome = replay_forwardToDataLakeAndSave(response_dl.payload, interaction_id, tenant_name, uri, source);
+                                    
                                     if (fwdOutcome.responseSaved) {
                                         replayedNatures.push(&quot;Forwarded HTTP Response / Forwarded HTTP Response Error&quot;);
                                     }
@@ -2648,7 +2052,6 @@ var isReplay = channelMap.get(&apos;isReplay&apos;) === true ||
                String(channelMap.get(&apos;isReplay&apos;)) === &apos;true&apos;;
 
 var requestedPath = channelMap.get(&apos;requestedPath&apos;);
-logger.info(&quot;requestedPath&quot;+requestedPath);
 if (
     requestedPath == &quot;/&quot; ||
     requestedPath == &quot;/healthcheck&quot; ||
@@ -3224,7 +2627,7 @@ return;</undeployScript>
     <metadata>
       <enabled>true</enabled>
       <lastModified>
-        <time>1798449932203</time>
+        <time>1798787277536</time>
         <timezone>Asia/Calcutta</timezone>
       </lastModified>
       <pruningSettings>
@@ -3236,8 +2639,8 @@ return;</undeployScript>
     </metadata>
     <channelTags>
       <channelTag>
-        <id>d27a37a0-eb6d-4001-af94-c57c73c0870a</id>
-        <name>0_8_54</name>
+        <id>6e561d1e-660b-4ba9-91a9-201f6628c087</id>
+        <name>0_8_55</name>
         <channelIds>
           <string>3ab2e65e-b5fd-448d-b879-e42bc1a00203</string>
           <string>f701ba21-58fd-4731-827f-7e2af70c0e52</string>
