@@ -2,8 +2,7 @@ org:
   techbd:
     ig-packages:
       fhir-v4:
-        shinny-packages:
-          shinny-v2-0-1:
-            profile-base-url: http://shinny.org/us/ny/hrsn
-            package-path: ig-packages/shin-ny-ig/shinny/v2.0.1
-            ig-version: 2.0.1
+        default-package:
+          profile-base-url: http://shinny.org/us/ny/hrsn
+          package-path: ig-packages/shin-ny-ig/shinny/v2.0.1
+          ig-version: 2.0.1

@@ -383,7 +383,11 @@ public class OrchestrationEngine {
                     if (fhirV4Config == null) {
                         LOG.warn("Configured FHIR v4 package metadata was null for interaction id :{}", interactionId);
                     } else {
-                        Map<String, ShinnyPackageConfig> shinNyPackages = fhirV4Config.getShinnyPackages();
+                        ShinnyPackageConfig defaultPackage = fhirV4Config.getDefaultPackage();
+                        // Keep legacy startup behavior when no default package is configured.
+                        Map<String, ShinnyPackageConfig> shinNyPackages = defaultPackage != null
+                                ? Map.of("default-package", defaultPackage)
+                                : fhirV4Config.getShinnyPackages();
                         LOG.info("Number of SHIN-NY IG Packages to be loaded :{} for interactionId :{} ",
                                 shinNyPackages == null ? 0 : shinNyPackages.size(), interactionId);
                         Map<String, String> defaultBasePackages = fhirV4Config.getBasePackages();
@@ -812,27 +816,25 @@ public class OrchestrationEngine {
                         }
                     } else {
                         bundleValidator = findFhirBundleValidator(profileUrl);
-                        ShinnyPackageConfig defaultPackage = fhirV4Config == null
-                                ? null
-                                : fhirV4Config.getDefaultPackage();
-                        if (bundleValidator == null
-                                && dynamicValidators != null
-                                && defaultPackage != null
-                                && Objects.equals(
-                                        FHIRUtil.getProfileUrl(
-                                                defaultPackage.getProfileBaseUrl(), FHIRUtil.BUNDLE),
-                                        profileUrl)) {
-                            final Map<String, String> basePackages = defaultPackage.getBasePackages() != null
-                                    ? defaultPackage.getBasePackages()
-                                    : defaultBasePackages;
-                            final ValidatorCacheKey cacheKey = ValidatorCacheKey.create(
-                                    defaultPackage.getPackagePath(),
-                                    defaultPackage.getIgVersion(),
-                                    defaultPackage.getProfileBaseUrl(),
-                                    basePackages);
-                            acquireDynamicValidatorPermit(defaultPackage.getIgVersion(), interactionId);
-                            dynamicPermitHeld = true;
-                            bundleValidator = getOrCreateDynamicValidator(cacheKey);
+                        if (bundleValidator == null && dynamicValidators != null && shinNyPackages != null) {
+                            for (ShinnyPackageConfig igPackage : shinNyPackages.values()) {
+                                if (igPackage != null && igPackage.getProfileBaseUrl() != null
+                                        && Objects.equals(FHIRUtil.getProfileUrl(
+                                                igPackage.getProfileBaseUrl(), FHIRUtil.BUNDLE), profileUrl)) {
+                                    final Map<String, String> basePackages = igPackage.getBasePackages() != null
+                                            ? igPackage.getBasePackages()
+                                            : defaultBasePackages;
+                                    final ValidatorCacheKey cacheKey = ValidatorCacheKey.create(
+                                            igPackage.getPackagePath(),
+                                            igPackage.getIgVersion(),
+                                            igPackage.getProfileBaseUrl(),
+                                            basePackages);
+                                    acquireDynamicValidatorPermit(igPackage.getIgVersion(), interactionId);
+                                    dynamicPermitHeld = true;
+                                    bundleValidator = getOrCreateDynamicValidator(cacheKey);
+                                    break;
+                                }
+                            }
                         }
                         if (bundleValidator == null && dynamicValidators != null
                                 && dynamicValidators.estimatedSize() > 0) {
