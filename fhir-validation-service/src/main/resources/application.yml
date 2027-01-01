@@ -37,7 +37,7 @@ org:
     # Bundle validations allowed to run at once (all IG versions). Each one in flight can allocate
     # hundreds of MB while HAPI expands large terminology ValueSets; raise only with the heap.
     validation-concurrency:
-      max-concurrent: ${TECHBD_VALIDATION_MAX_CONCURRENT:5}
+      max-concurrent: ${TECHBD_VALIDATION_MAX_CONCURRENT:10}
       acquire-timeout: ${TECHBD_VALIDATION_ACQUIRE_TIMEOUT:2m}
     baseFHIRURL: ${TECHBD_BASE_FHIR_URL} #This is the default FHIR url used in generating FHIR from CSV
     validation-severity-level: error  # Possible values: fatal, error, warning, information
